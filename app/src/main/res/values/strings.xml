@@ -12,4 +12,5 @@
     <string name="total_liquid_balance">Total Liquid Balance</string>
     <string name="your_bank_accounts">Your Bank Accounts</string>
     <string name="needs_your_input">Ye Kaha Gya?</string>
+    <string name="default_web_client_id" translatable="false">placeholder-client-id</string>
 </resources>

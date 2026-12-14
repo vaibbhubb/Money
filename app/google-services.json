@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "320063529180-5a4geacbfps9cab3l1moaftmgl4fe83o.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.moneytracker.kzvqpm",
+            "certificate_hash": "0b60050c0e57cd6905160626dc9c11a199b8fe8c"
+          }
+        },
+        {
           "client_id": "320063529180-g8tto52ic3g8br59drhard4b7hoi65ms.apps.googleusercontent.com",
           "client_type": 3
         }

@@ -24,6 +24,10 @@ Google sign-in requires the Android app's signing certificate SHA-1 to be regist
 
 The current Firebase config contains a registered Android certificate fingerprint. If you choose a different keystore, register its SHA-1 in Firebase and refresh `google-services.json` before expecting Google sign-in to work.
 
+## Making the app available to other users
+
+The app does not restrict sign-in to particular email addresses. Enable Google as a Firebase Authentication provider to allow Google accounts to sign in; user data is separated by Firebase UID. For Gmail sync, the app requests `https://www.googleapis.com/auth/gmail.readonly`. Configure the Google OAuth consent screen for an external audience. While the consent screen is in Testing, only listed test users can use it; broad Gmail access requires completing Google's verification requirements for the requested scope. Register the signing SHA-1 for every distributed signing certificate, including Google Play App Signing if the app is later published through Play.
+
 ## Local development
 
 Open the project in Android Studio and allow Gradle sync. Provide `app/google-services.json` for the configured Firebase project and a matching root `debug.keystore` for the debug build. Run the app on an Android device or emulator with Google Play services. Gmail access is requested separately from Google sign-in and remains user-authorized.

@@ -1,0 +1,6 @@
+{
+  "name": "Money",
+  "description": "Personal Gmail bank tracker and Hinglish AI savings coach for Kotak, Slice, and Punjab National Bank accounts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

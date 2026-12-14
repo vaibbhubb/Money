@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Money</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_coach">Coach</string>
+    <string name="nav_ledger">Ledger</string>
+    <string name="nav_savings">Savings</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sync_gmail_now">Sync Gmail</string>
+    <string name="connect_gmail">Connect Gmail</string>
+    <string name="ask_before_spending">Ask before spending</string>
+    <string name="quick_add_expense">Add / Paste Email</string>
+    <string name="total_liquid_balance">Total Liquid Balance</string>
+    <string name="your_bank_accounts">Your Bank Accounts</string>
+    <string name="needs_your_input">Ye Kaha Gya?</string>
+</resources>

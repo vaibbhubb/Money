@@ -1,0 +1,283 @@
+{
+  "entities": {
+    "UserProfileSettings": {
+      "title": "User Profile Settings",
+      "description": "User financial targets, custom spend categories, and foreground Gmail sync status.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "monthlyIncomeInr": {
+          "type": "number",
+          "description": "Estimated monthly income in INR."
+        },
+        "monthlySavingsGoalInr": {
+          "type": "number",
+          "description": "Monthly target savings amount in INR."
+        },
+        "categories": {
+          "type": "array",
+          "description": "Bounded list of user spend categories such as Skin Care, Gym, Food."
+        },
+        "gmailConnected": {
+          "type": "boolean",
+          "description": "Whether the user has authorized read-only Gmail sync."
+        },
+        "lastGmailSyncAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last foreground Gmail sync (submitted via FieldValue.serverTimestamp())."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "monthlyIncomeInr",
+        "monthlySavingsGoalInr",
+        "categories",
+        "gmailConnected",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BankAccount": {
+      "title": "Bank Account",
+      "description": "Individual bank savings, bank, or credit card account tracked via Gmail alerts.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "bankName": {
+          "type": "string",
+          "description": "Bank display name (Kotak Bank, Slice, Punjab National Bank)."
+        },
+        "accountName": {
+          "type": "string",
+          "description": "Account display label (e.g., Kotak Savings, Kotak Credit Card)."
+        },
+        "accountKind": {
+          "type": "string",
+          "enum": ["SAVINGS", "BANK", "CREDIT_CARD"],
+          "description": "Account category determining liquid balance vs credit card due."
+        },
+        "balanceInr": {
+          "type": "number",
+          "description": "Current balance in INR (or unbilled outstanding due for CREDIT_CARD)."
+        },
+        "creditLimitInr": {
+          "type": "number",
+          "description": "Total credit limit in INR for CREDIT_CARD accounts (0 otherwise)."
+        },
+        "alertChannel": {
+          "type": "string",
+          "description": "Alert delivery note (e.g., Gmail Sync, Gmail Only)."
+        },
+        "sortOrder": {
+          "type": "integer",
+          "description": "Display ordering index."
+        },
+        "lastSyncedMessageId": {
+          "type": "string",
+          "description": "Last Gmail message ID processed for this account."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "bankName",
+        "accountName",
+        "accountKind",
+        "balanceInr",
+        "creditLimitInr",
+        "alertChannel",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BankTransaction": {
+      "title": "Bank Transaction",
+      "description": "Deduplicated debit or credit parsed from a Gmail bank alert or entered manually.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "accountId": {
+          "type": "string",
+          "description": "Reference ID of the user's BankAccount document."
+        },
+        "bankName": {
+          "type": "string",
+          "description": "Bank display name."
+        },
+        "accountName": {
+          "type": "string",
+          "description": "Account display label."
+        },
+        "amountInr": {
+          "type": "number",
+          "description": "Transaction amount in INR."
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["DEBIT", "CREDIT"],
+          "description": "Whether money left or entered the account."
+        },
+        "merchant": {
+          "type": "string",
+          "description": "Merchant, payee, or UPI description."
+        },
+        "category": {
+          "type": "string",
+          "description": "Assigned spend category (e.g., Skin Care, Gym, Uncategorized)."
+        },
+        "userNote": {
+          "type": "string",
+          "description": "Optional Hinglish note explaining the expense."
+        },
+        "needsClarification": {
+          "type": "boolean",
+          "description": "True when the app should ask the user what this expense was for."
+        },
+        "clarificationPrompt": {
+          "type": "string",
+          "description": "Friendly Hinglish question asking where this spend went."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["GMAIL", "MANUAL"],
+          "description": "Origin of the transaction entry."
+        },
+        "sourceMessageId": {
+          "type": "string",
+          "description": "Gmail message ID used for deduplication."
+        },
+        "emailSnippet": {
+          "type": "string",
+          "description": "Short excerpt of the parsed bank alert email."
+        },
+        "occurredAtMillis": {
+          "type": "integer",
+          "description": "Epoch milliseconds when the transaction took place."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "accountId",
+        "bankName",
+        "accountName",
+        "amountInr",
+        "direction",
+        "merchant",
+        "category",
+        "userNote",
+        "needsClarification",
+        "clarificationPrompt",
+        "source",
+        "occurredAtMillis",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CoachMessage": {
+      "title": "Coach Message",
+      "description": "Conversational message between the user and the Hinglish AI money coach.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["USER", "COACH"],
+          "description": "Author of the chat turn."
+        },
+        "text": {
+          "type": "string",
+          "description": "Message body in Hinglish or English."
+        },
+        "verdict": {
+          "type": "string",
+          "enum": ["GOOD_TO_GO", "CAUTION", "HOLD_OFF"],
+          "description": "Optional affordability verdict badge for pre-spend checks."
+        },
+        "linkedTransactionId": {
+          "type": "string",
+          "description": "Optional transaction ID referenced by this coach turn."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "userId",
+        "role",
+        "text",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/settings/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfileSettings"
+      },
+      "description": "Per-user profile settings, savings targets, and custom categories."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": {
+        "$ref": "#/entities/BankAccount"
+      },
+      "description": "Per-user bank and credit card accounts (Kotak, Slice, PNB)."
+    },
+    "/users/{userId}/transactions/{transactionId}": {
+      "schema": {
+        "$ref": "#/entities/BankTransaction"
+      },
+      "description": "Per-user deduplicated bank transactions synced from Gmail or added manually."
+    },
+    "/users/{userId}/coach_messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/CoachMessage"
+      },
+      "description": "Per-user Hinglish AI savings coach chat messages."
+    }
+  }
+}

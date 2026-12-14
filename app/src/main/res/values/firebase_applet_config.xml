@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-money-f8fb0853-8f24-4d67-aeb4-0a1b7d0722f7</string>
+    <string name="recaptcha_site_key" translatable="false">6LfCC0cuAAAAAMP0UHY_6qKtwfdSTYHgfs4XjjkS</string>
+</resources>

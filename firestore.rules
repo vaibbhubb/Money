@@ -1,0 +1,224 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Blueprints ---
+
+    function isValidProfileSettings(data, userId) {
+      return data.userId is string &&
+        data.userId == userId &&
+        data.monthlyIncomeInr is number &&
+        data.monthlyIncomeInr >= 0 &&
+        data.monthlyIncomeInr <= 100000000 &&
+        data.monthlySavingsGoalInr is number &&
+        data.monthlySavingsGoalInr >= 0 &&
+        data.monthlySavingsGoalInr <= 100000000 &&
+        data.categories is list &&
+        data.categories.size() <= 40 &&
+        (data.categories.size() == 0 || (data.categories[0] is string && data.categories[0].size() <= 60)) &&
+        data.gmailConnected is bool &&
+        (!('lastGmailSyncAt' in data) || data.lastGmailSyncAt == null || isValidTimestamp(data.lastGmailSyncAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBankAccount(data, userId) {
+      return data.userId is string &&
+        data.userId == userId &&
+        data.bankName is string &&
+        data.bankName.size() >= 1 &&
+        data.bankName.size() <= 60 &&
+        data.accountName is string &&
+        data.accountName.size() >= 1 &&
+        data.accountName.size() <= 80 &&
+        data.accountKind is string &&
+        data.accountKind in ['SAVINGS', 'BANK', 'CREDIT_CARD'] &&
+        data.balanceInr is number &&
+        data.balanceInr >= -10000000 &&
+        data.balanceInr <= 100000000 &&
+        data.creditLimitInr is number &&
+        data.creditLimitInr >= 0 &&
+        data.creditLimitInr <= 100000000 &&
+        data.alertChannel is string &&
+        data.alertChannel.size() >= 1 &&
+        data.alertChannel.size() <= 40 &&
+        data.sortOrder is int &&
+        data.sortOrder >= 0 &&
+        data.sortOrder <= 50 &&
+        (!('lastSyncedMessageId' in data) || data.lastSyncedMessageId == null || (data.lastSyncedMessageId is string && data.lastSyncedMessageId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBankTransaction(data, userId) {
+      return data.userId is string &&
+        data.userId == userId &&
+        data.accountId is string &&
+        isValidId(data.accountId) &&
+        data.bankName is string &&
+        data.bankName.size() >= 1 &&
+        data.bankName.size() <= 60 &&
+        data.accountName is string &&
+        data.accountName.size() >= 1 &&
+        data.accountName.size() <= 80 &&
+        data.amountInr is number &&
+        data.amountInr > 0 &&
+        data.amountInr <= 100000000 &&
+        data.direction is string &&
+        data.direction in ['DEBIT', 'CREDIT'] &&
+        data.merchant is string &&
+        data.merchant.size() >= 1 &&
+        data.merchant.size() <= 120 &&
+        data.category is string &&
+        data.category.size() >= 1 &&
+        data.category.size() <= 60 &&
+        data.userNote is string &&
+        data.userNote.size() <= 300 &&
+        data.needsClarification is bool &&
+        data.clarificationPrompt is string &&
+        data.clarificationPrompt.size() <= 240 &&
+        data.source is string &&
+        data.source in ['GMAIL', 'MANUAL'] &&
+        (!('sourceMessageId' in data) || data.sourceMessageId == null || (data.sourceMessageId is string && data.sourceMessageId.size() <= 128)) &&
+        (!('emailSnippet' in data) || data.emailSnippet == null || (data.emailSnippet is string && data.emailSnippet.size() <= 500)) &&
+        data.occurredAtMillis is int &&
+        data.occurredAtMillis >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCoachMessage(data, userId) {
+      return data.userId is string &&
+        data.userId == userId &&
+        data.role is string &&
+        data.role in ['USER', 'COACH'] &&
+        data.text is string &&
+        data.text.size() >= 1 &&
+        data.text.size() <= 4000 &&
+        (!('verdict' in data) || data.verdict == null || (data.verdict is string && data.verdict in ['GOOD_TO_GO', 'CAUTION', 'HOLD_OFF'])) &&
+        (!('linkedTransactionId' in data) || data.linkedTransactionId == null || (data.linkedTransactionId is string && data.linkedTransactionId.size() <= 128)) &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    // --- User-Scoped Subcollections ---
+
+    match /users/{userId}/settings/{settingId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(settingId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(settingId) &&
+        incoming().keys().hasAll(['userId', 'monthlyIncomeInr', 'monthlySavingsGoalInr', 'categories', 'gmailConnected', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'monthlyIncomeInr', 'monthlySavingsGoalInr', 'categories', 'gmailConnected', 'lastGmailSyncAt', 'createdAt', 'updatedAt']) &&
+        isValidProfileSettings(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(settingId) &&
+        isValidProfileSettings(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['monthlyIncomeInr', 'monthlySavingsGoalInr', 'categories', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['gmailConnected', 'lastGmailSyncAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['categories', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['monthlyIncomeInr', 'monthlySavingsGoalInr', 'categories', 'gmailConnected', 'lastGmailSyncAt', 'updatedAt'])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(settingId);
+    }
+
+    match /users/{userId}/accounts/{accountId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(accountId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(accountId) &&
+        incoming().keys().hasAll(['userId', 'bankName', 'accountName', 'accountKind', 'balanceInr', 'creditLimitInr', 'alertChannel', 'sortOrder', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'bankName', 'accountName', 'accountKind', 'balanceInr', 'creditLimitInr', 'alertChannel', 'sortOrder', 'lastSyncedMessageId', 'createdAt', 'updatedAt']) &&
+        isValidBankAccount(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(accountId) &&
+        isValidBankAccount(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['balanceInr', 'creditLimitInr', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['balanceInr', 'lastSyncedMessageId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['balanceInr', 'updatedAt'])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(accountId);
+    }
+
+    match /users/{userId}/transactions/{transactionId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(transactionId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(transactionId) &&
+        incoming().keys().hasAll(['userId', 'accountId', 'bankName', 'accountName', 'amountInr', 'direction', 'merchant', 'category', 'userNote', 'needsClarification', 'clarificationPrompt', 'source', 'occurredAtMillis', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'accountId', 'bankName', 'accountName', 'amountInr', 'direction', 'merchant', 'category', 'userNote', 'needsClarification', 'clarificationPrompt', 'source', 'sourceMessageId', 'emailSnippet', 'occurredAtMillis', 'createdAt', 'updatedAt']) &&
+        isValidBankTransaction(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(transactionId) &&
+        isValidBankTransaction(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().source == existing().source &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'userNote', 'needsClarification', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'needsClarification', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['merchant', 'category', 'userNote', 'amountInr', 'direction', 'accountId', 'bankName', 'accountName', 'needsClarification', 'updatedAt'])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(transactionId);
+    }
+
+    match /users/{userId}/coach_messages/{messageId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(messageId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(messageId) &&
+        incoming().keys().hasAll(['userId', 'role', 'text', 'createdAt']) &&
+        incoming().keys().hasOnly(['userId', 'role', 'text', 'verdict', 'linkedTransactionId', 'createdAt']) &&
+        isValidCoachMessage(incoming(), userId);
+
+      allow update: if false;
+
+      allow delete: if isOwner(userId) && isValidId(messageId);
+    }
+  }
+}

@@ -57,7 +57,7 @@ jobs:
           actual_sha1=$(sed -n 's/^[[:space:]]*SHA1: //p' keystore-info.txt | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
           expected_sha1=$(jq -r --arg package 'com.aistudio.moneytracker.kzvqpm' '[.client[] | select(.client_info.android_client_info.package_name == $package) | .oauth_client[] | select(.client_type == 1) | .android_info.certificate_hash] | first // empty' app/google-services.json | tr -d ':' | tr '[:upper:]' '[:lower:]')
           if [ -z "$actual_sha1" ] || [ -z "$expected_sha1" ] || [ "$actual_sha1" != "$expected_sha1" ]; then
-            echo "::error title=Firebase signing fingerprint mismatch::The GitHub key SHA-1 does not match app/google-services.json. Register the GitHub key in Firebase and download the config again."
+            echo "::error title=Firebase signing fingerprint mismatch::GitHub key SHA-1: $actual_sha1; Firebase config SHA-1: $expected_sha1. Update the GitHub secret to the Base64 of the matching local key."
             echo "Signing-key SHA-1: $actual_sha1; Firebase-config SHA-1: $expected_sha1" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi

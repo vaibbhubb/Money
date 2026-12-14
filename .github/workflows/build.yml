@@ -36,49 +36,6 @@ jobs:
             keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Temporary Test Key,O=Money,C=US"
           fi
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
-
-      - name: Summarize unit test failures
-        if: failure()
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import os
-          import xml.etree.ElementTree as ET
-
-          reports = list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
-          failures = []
-          for report in reports:
-              root = ET.parse(report).getroot()
-              for case in root.iter("testcase"):
-                  issue = case.find("failure")
-                  if issue is None:
-                    issue = case.find("error")
-                  if issue is not None:
-                      details = " ".join((issue.get("message", "") + " " + (issue.text or "")).split())
-                      failures.append(f"{case.get('classname')}.{case.get('name')}: {details}")
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-              if failures:
-                  for failure in failures:
-                      summary.write(f"- {failure}\n")
-                      print(f"::error title=Unit test failure::{failure}")
-              else:
-                  summary.write("Gradle failed before writing unit-test XML reports. See the Run unit tests step logs.\n")
-          PY
-
-      - name: Upload unit test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Money-Unit-Test-Reports
-          path: |
-            app/build/reports/tests/testDebugUnitTest/
-            app/build/test-results/testDebugUnitTest/
-          if-no-files-found: warn
-          retention-days: 7
-
       - name: Require stable Firebase signing key
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
@@ -107,6 +64,49 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
+      - name: Summarize unit test failures
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import xml.etree.ElementTree as ET
+
+          reports = list(Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml"))
+          failures = []
+          for report in reports:
+              root = ET.parse(report).getroot()
+              for case in root.iter("testcase"):
+                  issue = case.find("failure")
+                  if issue is None:
+                      issue = case.find("error")
+                  if issue is not None:
+                      details = " ".join((issue.get("message", "") + " " + (issue.text or "")).split())
+                      failures.append(f"{case.get('classname')}.{case.get('name')}: {details}")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              if failures:
+                  for failure in failures:
+                      summary.write(f"- {failure}\n")
+                      print(f"::error title=Unit test failure::{failure}")
+              else:
+                  summary.write("Gradle failed before writing unit-test XML reports. See the Run unit tests step logs.\n")
+          PY
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Money-Unit-Test-Reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Publish APK release
         if: startsWith(github.ref, 'refs/tags/v')

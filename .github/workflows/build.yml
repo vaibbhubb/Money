@@ -42,7 +42,9 @@ jobs:
           for report in reports:
               root = ET.parse(report).getroot()
               for case in root.iter("testcase"):
-                  issue = case.find("failure") or case.find("error")
+                  issue = case.find("failure")
+                  if issue is None:
+                    issue = case.find("error")
                   if issue is not None:
                       details = " ".join((issue.get("message", "") + " " + (issue.text or "")).split())
                       failures.append(f"{case.get('classname')}.{case.get('name')}: {details}")

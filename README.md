@@ -20,7 +20,7 @@ Google sign-in requires the Android app's signing certificate SHA-1 to be regist
 2. Read its SHA-1 with `keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android`.
 3. In Firebase Console, add that SHA-1 to the Android app `com.aistudio.moneytracker.kzvqpm`. Ensure Google is enabled under Authentication sign-in providers, then download the refreshed `google-services.json` and replace `app/google-services.json`.
 4. Add a GitHub Actions repository secret named `ANDROID_DEBUG_KEYSTORE_BASE64`. On Windows, generate its value locally with `[Convert]::ToBase64String([IO.File]::ReadAllBytes('.\debug.keystore'))`. Do not commit or share the keystore itself.
-5. Push to `main` or run the workflow manually. The job summary shows the signing fingerprints used by the build. Google sign-in must be exercised on a device with Google Play services; CI cannot verify the interactive account flow.
+5. Push to `main` or run the workflow manually. CI compares the keystore SHA-1 with the Android OAuth client in `google-services.json` and refuses to package on a mismatch. The job summary shows the signing fingerprints used by the build. Google sign-in must still be exercised on a device with Google Play services; CI cannot verify the interactive account flow.
 
 The current Firebase config contains a registered Android certificate fingerprint. If you choose a different keystore, register its SHA-1 in Firebase and refresh `google-services.json` before expecting Google sign-in to work.
 

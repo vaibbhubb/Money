@@ -38,8 +38,15 @@ jobs:
             exit 1
           fi
           printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 --decode > debug.keystore
-          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android \
-            | grep -E 'SHA1:|SHA256:' >> "$GITHUB_STEP_SUMMARY"
+          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android > keystore-info.txt
+          actual_sha1=$(sed -n 's/^[[:space:]]*SHA1: //p' keystore-info.txt | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          expected_sha1=$(jq -r --arg package 'com.aistudio.moneytracker.kzvqpm' '[.client[] | select(.client_info.android_client_info.package_name == $package) | .oauth_client[] | select(.client_type == 1) | .android_info.certificate_hash] | first // empty' app/google-services.json | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$actual_sha1" ] || [ -z "$expected_sha1" ] || [ "$actual_sha1" != "$expected_sha1" ]; then
+            echo "Signing certificate SHA-1 does not match the Android OAuth client in app/google-services.json." >&2
+            echo "Register this keystore's SHA-1 in Firebase, refresh google-services.json, and retry." >&2
+            exit 1
+          fi
+          grep -E 'SHA1:|SHA256:' keystore-info.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug

@@ -55,10 +55,12 @@ jobs:
             exit 1
           fi
           actual_sha1=$(sed -n 's/^[[:space:]]*SHA1: //p' keystore-info.txt | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
-          expected_sha1=$(jq -r --arg package 'com.aistudio.moneytracker.kzvqpm' '[.client[] | select(.client_info.android_client_info.package_name == $package) | .oauth_client[] | select(.client_type == 1) | .android_info.certificate_hash] | first // empty' app/google-services.json | tr -d ':' | tr '[:upper:]' '[:lower:]')
-          if [ -z "$actual_sha1" ] || [ -z "$expected_sha1" ] || [ "$actual_sha1" != "$expected_sha1" ]; then
-            echo "::error title=Firebase signing fingerprint mismatch::GitHub key SHA-1: $actual_sha1; Firebase config SHA-1: $expected_sha1. Update the GitHub secret to the Base64 of the matching local key."
-            echo "Signing-key SHA-1: $actual_sha1; Firebase-config SHA-1: $expected_sha1" >> "$GITHUB_STEP_SUMMARY"
+          expected_sha1s=$(jq -r --arg package 'com.aistudio.moneytracker.kzvqpm' '[.client[] | select(.client_info.android_client_info.package_name == $package) | .oauth_client[] | select(.client_type == 1) | .android_info.certificate_hash // empty] | .[]' app/google-services.json | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          if [ -z "$actual_sha1" ] || [ -z "$expected_sha1s" ] || ! printf '%s\n' "$expected_sha1s" | grep -Fxq "$actual_sha1"; then
+            configured_sha1s=$(printf '%s\n' "$expected_sha1s" | paste -sd ',' -)
+            echo "::error title=Firebase signing fingerprint mismatch::GitHub key SHA-1: $actual_sha1; Firebase config SHA-1 values: $configured_sha1s."
+            echo "Signing-key SHA-1: $actual_sha1" >> "$GITHUB_STEP_SUMMARY"
+            printf 'Firebase-config SHA-1: %s\n' "$expected_sha1s" >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
           grep -E 'SHA1:|SHA256:' keystore-info.txt >> "$GITHUB_STEP_SUMMARY"

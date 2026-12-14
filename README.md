@@ -1,0 +1,39 @@
+# Money
+
+Money is an Android finance tracker built with Kotlin and Jetpack Compose. It tracks balances and transactions, can read bank-alert email from Gmail after the user connects an account, and includes a Gemini-powered spending coach through Firebase AI Logic.
+
+## Install the APK
+
+APK builds are uploaded as the `Money-App-APK` artifact by the [Build Android APK workflow](https://github.com/vaibbhubb/Money/actions/workflows/build.yml). Download the artifact from a successful run, extract the ZIP, and install `app-debug.apk` on an Android device. The device may ask you to allow installation from the browser or file manager used to open the APK.
+
+Pushing a version tag such as `v1.0.0` also publishes the APK on the repository's GitHub Releases page.
+
+## Google sign-in and CI signing
+
+Google sign-in requires the Android app's signing certificate SHA-1 to be registered in Firebase. CI must reuse the same keystore on every build; a newly generated key changes the fingerprint and breaks Google sign-in and in-place app updates.
+
+1. Create a persistent debug keystore with the alias and passwords expected by `app/build.gradle.kts` (`androiddebugkey` / `android`), or use an existing key you control. Run this in PowerShell from the project root (use Android Studio's JBR `keytool` if it is not on `PATH`):
+
+	```powershell
+	keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Money Debug,O=Money,C=IN"
+	```
+2. Read its SHA-1 with `keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android`.
+3. In Firebase Console, add that SHA-1 to the Android app `com.aistudio.moneytracker.kzvqpm`. Ensure Google is enabled under Authentication sign-in providers, then download the refreshed `google-services.json` and replace `app/google-services.json`.
+4. Add a GitHub Actions repository secret named `ANDROID_DEBUG_KEYSTORE_BASE64`. On Windows, generate its value locally with `[Convert]::ToBase64String([IO.File]::ReadAllBytes('.\debug.keystore'))`. Do not commit or share the keystore itself.
+5. Push to `main` or run the workflow manually. The job summary shows the signing fingerprints used by the build. Google sign-in must be exercised on a device with Google Play services; CI cannot verify the interactive account flow.
+
+The current Firebase config contains a registered Android certificate fingerprint. If you choose a different keystore, register its SHA-1 in Firebase and refresh `google-services.json` before expecting Google sign-in to work.
+
+## Local development
+
+Open the project in Android Studio and allow Gradle sync. Provide `app/google-services.json` for the configured Firebase project and a matching root `debug.keystore` for the debug build. Run the app on an Android device or emulator with Google Play services. Gmail access is requested separately from Google sign-in and remains user-authorized.
+
+Run the local unit tests with:
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+## Data and security
+
+Transaction and coach data is stored in user-scoped Firestore paths protected by `firestore.rules`. Gmail sync is user-initiated and uses the Gmail read-only scope. Firebase client configuration values in `google-services.json` are public app identifiers, not server secrets; restrict the associated APIs in Google Cloud and never add service-account private keys to the app or repository.

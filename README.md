@@ -2,11 +2,13 @@
 
 Money is an Android finance tracker built with Kotlin and Jetpack Compose. It tracks balances and transactions, can read bank-alert email from Gmail after the user connects an account, and includes a Gemini-powered spending coach through Firebase AI Logic.
 
-## Install the APK
+## Get Money on Android
 
-APK builds are uploaded as the `Money-App-APK` artifact by the [Build Android APK workflow](https://github.com/vaibbhubb/Money/actions/workflows/build.yml). Download the artifact from a successful run, extract the ZIP, and install `app-debug.apk` on an Android device. The device may ask you to allow installation from the browser or file manager used to open the APK.
+### [Download the latest APK for Android](https://github.com/vaibbhubb/Money/releases/latest/download/app-debug.apk)
 
-Pushing a version tag such as `v1.0.0` also publishes the APK on the repository's GitHub Releases page.
+Download the APK on your Android phone, open it, and follow the install prompt. If asked, allow your browser or file manager to install apps from this source. Money supports Android 7.0 (API 24) and newer.
+
+The APK is published with each versioned GitHub Release. You can also [browse all releases](https://github.com/vaibbhubb/Money/releases) or [read about the app](https://vaibbhubb.in/money/).
 
 ## Google sign-in and CI signing
 

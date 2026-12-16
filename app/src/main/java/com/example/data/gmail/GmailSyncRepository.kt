@@ -17,6 +17,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
+import retrofit2.HttpException
 import retrofit2.converter.moshi.MoshiConverterFactory
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -32,7 +33,8 @@ const val GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly
 @JsonClass(generateAdapter = true)
 data class GmailListResponse(
     val messages: List<GmailMessageStub>? = null,
-    val resultSizeEstimate: Int? = null
+    val resultSizeEstimate: Int? = null,
+    val nextPageToken: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -78,12 +80,22 @@ data class BankEmailMessage(
     val receivedAtMillis: Long
 )
 
+data class BankEmailBatch(
+    val emails: List<BankEmailMessage>,
+    val nextPageToken: String?,
+    val failedReads: Int
+)
+
+fun gmailTransactionId(messageId: String): String =
+    "gmail_${messageId.replace(Regex("[^a-zA-Z0-9_-]"), "_")}".take(120)
+
 interface GmailApiService {
     @GET("gmail/v1/users/me/messages")
     suspend fun listMessages(
         @Header("Authorization") bearerToken: String,
         @Query("q") query: String,
-        @Query("maxResults") maxResults: Int = 20
+        @Query("maxResults") maxResults: Int = 12,
+        @Query("pageToken") pageToken: String? = null
     ): GmailListResponse
 
     @GET("gmail/v1/users/me/messages/{id}")
@@ -94,9 +106,10 @@ interface GmailApiService {
     ): GmailMessageDetail
 }
 
-class GmailSyncRepository {
+class GmailSyncRepository(private val testApi: GmailApiService? = null) {
 
     private val api: GmailApiService by lazy {
+        if (testApi != null) return@lazy testApi
         val moshi = Moshi.Builder()
             .addLast(KotlinJsonAdapterFactory())
             .build()
@@ -138,8 +151,8 @@ class GmailSyncRepository {
     suspend fun fetchNewBankEmails(
         accessToken: String,
         alreadySyncedDocIds: Set<String>,
-        maxEmailsToFetch: Int = 18
-    ): Result<List<BankEmailMessage>> = withContext(Dispatchers.IO) {
+        pageToken: String? = null
+    ): Result<BankEmailBatch> = withContext(Dispatchers.IO) {
         try {
             val bearer = "Bearer $accessToken"
             val bankQuery =
@@ -147,18 +160,25 @@ class GmailSyncRepository {
                     "(debited OR credited OR spent OR transaction OR UPI OR \"credit card\" OR alert OR balance OR paid) " +
                     "newer_than:60d"
 
-            val listResp = api.listMessages(
-                bearerToken = bearer,
-                query = bankQuery,
-                maxResults = maxEmailsToFetch
-            )
+            var cursor = pageToken
+            var unseenStubs = emptyList<GmailMessageStub>()
+            val visitedCursors = mutableSetOf<String?>()
+            // Skip at most five pages of duplicates per tap. Process at most one
+            // page of new alerts to bound AI calls and preserve the next cursor.
+            for (page in 1..5) {
+                if (!visitedCursors.add(cursor)) {
+                    cursor = null
+                    break
+                }
+                val listResponse = api.listMessages(bearer, bankQuery, 12, cursor)
+                unseenStubs = listResponse.messages.orEmpty().filter {
+                    gmailTransactionId(it.id) !in alreadySyncedDocIds
+                }
+                cursor = listResponse.nextPageToken?.takeUnless { it in visitedCursors }
+                if (unseenStubs.isNotEmpty() || cursor == null) break
+            }
 
-            val stubs = listResp.messages.orEmpty()
-            val unseenStubs = stubs.filter { stub ->
-                val docId = "gmail_${stub.id.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")}".take(120)
-                docId !in alreadySyncedDocIds
-            }.take(12)
-
+            var failedReads = 0
             val fetched = mutableListOf<BankEmailMessage>()
             for (stub in unseenStubs) {
                 try {
@@ -182,12 +202,15 @@ class GmailSyncRepository {
                     )
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
-                    Log.w(TAG, "Skipping unreadable email ${stub.id}: ${e.message}")
+                } catch (e: HttpException) {
+                    if (e.code() == 401 || e.code() == 403) throw e
+                    failedReads++
+                } catch (_: Exception) {
+                    failedReads++
                 }
             }
 
-            Result.success(fetched)
+            Result.success(BankEmailBatch(fetched, cursor, failedReads))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

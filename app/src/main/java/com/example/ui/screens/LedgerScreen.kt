@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -64,6 +65,7 @@ fun LedgerScreen(
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var categorizingTx by remember { mutableStateOf<BankTransaction?>(null) }
     var editingAccount by remember { mutableStateOf<BankAccount?>(null) }
+    var pendingDelete by remember { mutableStateOf<BankTransaction?>(null) }
 
     val selectedAccount = remember(state.accounts, selectedAccountId) {
         state.accounts.firstOrNull { it.id == selectedAccountId }
@@ -85,6 +87,25 @@ fun LedgerScreen(
                 tx.userNote.lowercase().contains(q)
             matchAccount && matchCat && matchQuery
         }
+    }
+
+    pendingDelete?.let { tx ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete transaction?") },
+            text = { Text("Remove ${formatInr(tx.amountInr)} for ${tx.merchant} from your ledger?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        onDeleteTransaction(tx.id)
+                    }
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            }
+        )
     }
 
     categorizingTx?.let { tx ->
@@ -144,7 +165,7 @@ fun LedgerScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add / Paste")
+                    Text(if (state.accounts.isEmpty()) "Add account" else "Add entry")
                 }
             }
         }
@@ -201,7 +222,7 @@ fun LedgerScreen(
                             )
                             Text(
                                 text = if (isCc) {
-                                    "Unbilled due • Limit ${formatInr(selectedAccount.creditLimitInr)}"
+                                    if (selectedAccount.creditLimitInr > 0) "Unbilled due • Limit ${formatInr(selectedAccount.creditLimitInr)}" else "Unbilled due • No limit set"
                                 } else {
                                     "${selectedAccount.kind().label} • ${selectedAccount.alertChannel}"
                                 },
@@ -229,7 +250,7 @@ fun LedgerScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search merchant, Skin Care, Gym, Kotak...") },
+                placeholder = { Text("Search merchants, accounts, or categories") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Search,
@@ -293,7 +314,11 @@ fun LedgerScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Sync Gmail from Home or tap Add / Paste above to log an expense or paste a bank email.",
+                            text = if (state.accounts.isEmpty()) {
+                                "Add an account to start logging transactions."
+                            } else {
+                                "Change your filters or add a transaction."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -305,7 +330,7 @@ fun LedgerScreen(
                 TransactionRowCard(
                     transaction = tx,
                     onClick = { categorizingTx = tx },
-                    onDelete = { onDeleteTransaction(tx.id) }
+                    onDelete = { pendingDelete = tx }
                 )
             }
         }

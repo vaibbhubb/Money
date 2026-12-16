@@ -116,7 +116,7 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Foreground-only Gmail Sync",
+                            text = "Gmail import is optional",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
@@ -152,7 +152,7 @@ fun AuthScreen(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
-                    text = "Track Kotak, Slice & PNB from Gmail alerts, sort spends in Hinglish, and check if a purchase is good to go.",
+                    text = "Track spending, balances, and savings across the accounts you use.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -166,13 +166,13 @@ fun AuthScreen(
                 ) {
                     FeatureRow(
                         icon = Icons.Rounded.MarkEmailRead,
-                        title = "On-Demand Bank Email Sync",
-                        subtitle = "Reads Kotak, Slice & PNB alerts only when you open the app — zero background tracking."
+                        title = "Manual tracking",
+                        subtitle = "Log income and expenses without connecting your inbox."
                     )
                     FeatureRow(
                         icon = Icons.Rounded.AccountBalance,
-                        title = "All 5 Accounts Side-by-Side",
-                        subtitle = "Kotak Savings, Kotak Credit Card, Slice Bank, Slice Savings & PNB Savings."
+                        title = "Your accounts, side by side",
+                        subtitle = "Add bank accounts, savings, cards, or cash and name them however you like."
                     )
                     FeatureRow(
                         icon = Icons.Rounded.AutoAwesome,

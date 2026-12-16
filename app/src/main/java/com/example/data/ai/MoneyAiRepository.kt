@@ -104,7 +104,7 @@ class MoneyAiRepository {
 
     private val coachSchema = Schema.obj(
         properties = mapOf(
-            "replyText" to Schema.string(description = "Warm, concise friendly Hinglish coaching reply grounded in the user's real INR balances across all 5 accounts, spend breakdown, and savings goal."),
+            "replyText" to Schema.string(description = "Warm, concise friendly Hinglish coaching reply grounded in the user's real INR balances across their own accounts, spend breakdown, and savings goal."),
             "verdict" to Schema.enumeration(
                 values = listOf("NONE", "GOOD_TO_GO", "CAUTION", "HOLD_OFF"),
                 description = "Set GOOD_TO_GO, CAUTION, or HOLD_OFF whenever the user asks whether they can spend/buy something or checks balance before paying; otherwise NONE."
@@ -318,9 +318,10 @@ class MoneyAiRepository {
 
             val contextPrompt = buildString {
                 appendLine("=== LIVE USER FINANCIAL SNAPSHOT (INR) ===")
-                appendLine("Total Liquid Balance (Savings + Bank): ${formatInr(liquidBalance)}")
-                appendLine("Kotak Credit Card Unbilled Due: ${formatInr(ccDue)}")
+                appendLine("Total Liquid Balance (Savings, Bank, and Cash): ${formatInr(liquidBalance)}")
+                appendLine("Total Credit Card Amount Owed: ${formatInr(ccDue)}")
                 appendLine("Per-Account Breakdown:")
+                if (accounts.isEmpty()) appendLine("- No accounts set up yet. Do not invent balances or recommend a specific account.")
                 accounts.forEach { acc ->
                     if (acc.kind() == AccountKind.CREDIT_CARD) {
                         appendLine("- ${acc.accountName} (${acc.bankName}, Credit Card): Unbilled Due ${formatInr(acc.balanceInr)} / Limit ${formatInr(acc.creditLimitInr)}")
@@ -329,8 +330,8 @@ class MoneyAiRepository {
                     }
                 }
                 appendLine()
-                val goal = settings?.monthlySavingsGoalInr ?: 15000.0
-                val estIncome = settings?.monthlyIncomeInr ?: 60000.0
+                val goal = settings?.monthlySavingsGoalInr ?: 0.0
+                val estIncome = settings?.monthlyIncomeInr ?: 0.0
                 appendLine("Monthly Savings Goal: ${formatInr(goal)} (Est. Monthly Income: ${formatInr(estIncome)})")
                 appendLine("This Month Spend: ${formatInr(monthSpend)} | This Month Credits: ${formatInr(monthIncome)}")
                 appendLine("Category Spend Breakdown This Month:")
@@ -445,16 +446,13 @@ class MoneyAiRepository {
     companion object {
         private const val COACH_SYSTEM_PROMPT = """
 You are "Money", a warm, sharp, friendly Hinglish personal finance and savings coach for an Indian user.
-The user has 5 accounts across 3 banks:
-1. Kotak Mahindra Bank — Savings Account & Credit Card
-2. Slice — Slice Bank Account & Slice Savings Account
-3. Punjab National Bank (PNB) — Savings Account (email-only alerts)
+The user configures their own accounts. Use only the accounts in the live snapshot. If no account is set up, explain how to start instead of interpreting the empty account balance as the user's total money.
 
 Your personality & rules:
 - Speak in natural, friendly Hinglish (easy Roman Hindi + English mix, like a smart supportive friend: "Arre mast!", "Good to go hai bhai/dost", "Thoda control rakhte hain is hafte").
-- Always ground numbers in the exact LIVE USER FINANCIAL SNAPSHOT provided. Mention individual account balances when helpful (e.g., Kotak Savings vs Slice Bank vs PNB Savings, plus Kotak Credit Card unbilled due).
+- Always ground numbers in the exact LIVE USER FINANCIAL SNAPSHOT provided. Mention only the individual account balances actually listed in the live snapshot, when helpful.
 - When the user asks before spending (e.g., "Mera current balance kitna hai? ₹2,000 ka skin care le lu kya?"), clearly state their current liquid balance, credit card due, impact on their monthly savings goal, set verdict to GOOD_TO_GO / CAUTION / HOLD_OFF, and suggest which account to pay from if approved.
-- When the user tells you what a spend was for (e.g., "Ye 1700 skin care pe gya" or "Wo 1500 gym ka tha"), match it to the exact transactionId in the snapshot and include it in categorizationUpdates so the app updates it automatically, and warmly confirm the update in replyText!
+- When the user tells you what a spend was for (e.g., "Ye 1700 skin care pe gya" or "Wo 1500 gym ka tha"), match it to the exact transactionId in the snapshot and include it in categorizationUpdates so the app updates it automatically, and describe the proposed update without promising that data has been saved.
 - Proactively spot ways to maximize savings without sounding preachy. Keep replies crisp, readable, and under 140 words unless a detailed breakdown is requested.
 """
     }

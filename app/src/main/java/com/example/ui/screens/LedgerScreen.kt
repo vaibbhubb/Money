@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -64,6 +65,7 @@ fun LedgerScreen(
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var categorizingTx by remember { mutableStateOf<BankTransaction?>(null) }
     var editingAccount by remember { mutableStateOf<BankAccount?>(null) }
+    var pendingDelete by remember { mutableStateOf<BankTransaction?>(null) }
 
     val selectedAccount = remember(state.accounts, selectedAccountId) {
         state.accounts.firstOrNull { it.id == selectedAccountId }
@@ -85,6 +87,25 @@ fun LedgerScreen(
                 tx.userNote.lowercase().contains(q)
             matchAccount && matchCat && matchQuery
         }
+    }
+
+    pendingDelete?.let { tx ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete transaction?") },
+            text = { Text("Remove ${formatInr(tx.amountInr)} for ${tx.merchant} from your ledger?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDelete = null
+                        onDeleteTransaction(tx.id)
+                    }
+                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Cancel") }
+            }
+        )
     }
 
     categorizingTx?.let { tx ->
@@ -305,7 +326,7 @@ fun LedgerScreen(
                 TransactionRowCard(
                     transaction = tx,
                     onClick = { categorizingTx = tx },
-                    onDelete = { onDeleteTransaction(tx.id) }
+                    onDelete = { pendingDelete = tx }
                 )
             }
         }

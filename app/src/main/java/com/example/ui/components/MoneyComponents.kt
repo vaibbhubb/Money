@@ -331,12 +331,12 @@ fun AccountBalanceEditDialog(
     val isCreditCard = account.kind() == AccountKind.CREDIT_CARD
     var balanceText by remember(account.id) {
         mutableStateOf(
-            if (account.balanceInr == 0.0) "" else account.balanceInr.toLong().toString()
+            formatMoneyInput(account.balanceInr)
         )
     }
     var limitText by remember(account.id) {
         mutableStateOf(
-            if (account.creditLimitInr == 0.0) "" else account.creditLimitInr.toLong().toString()
+            formatMoneyInput(account.creditLimitInr)
         )
     }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -361,7 +361,7 @@ fun AccountBalanceEditDialog(
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = {
-                        balanceText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' }
+                        balanceText = it
                         errorMsg = null
                     },
                     label = {
@@ -378,7 +378,7 @@ fun AccountBalanceEditDialog(
                     OutlinedTextField(
                         value = limitText,
                         onValueChange = {
-                            limitText = it.filter { ch -> ch.isDigit() || ch == '.' }
+                            limitText = it
                             errorMsg = null
                         },
                         label = { Text("Credit Card Limit (₹)") },
@@ -412,12 +412,16 @@ fun AccountBalanceEditDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val parsedBalance = balanceText.toDoubleOrNull()
+                    val parsedBalance = parseMoneyInput(balanceText, allowNegative = true)
                     if (parsedBalance == null) {
                         errorMsg = "Enter a valid rupee amount."
                         return@Button
                     }
-                    val parsedLimit = if (isCreditCard) limitText.toDoubleOrNull() else null
+                    val parsedLimit = if (isCreditCard) parseMoneyInput(limitText) else null
+                    if (isCreditCard && parsedLimit == null) {
+                        errorMsg = "Enter a valid credit limit of ₹0 or more."
+                        return@Button
+                    }
                     onSave(parsedBalance, parsedLimit)
                     onDismiss()
                 },
@@ -651,7 +655,7 @@ fun QuickAddAndPasteSheet(
     var sheetError by remember { mutableStateOf<String?>(null) }
 
     // Manual Entry State
-    var selectedAccount by remember(accounts) { mutableStateOf(accounts.firstOrNull()) }
+    var selectedAccountId by remember { mutableStateOf<String?>(null) }
     var amountText by remember { mutableStateOf("") }
     var direction by remember { mutableStateOf(TransactionDirection.DEBIT) }
     var merchantText by remember { mutableStateOf("") }
@@ -786,8 +790,11 @@ fun QuickAddAndPasteSheet(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(accounts, key = { it.id }) { acc ->
                         FilterChip(
-                            selected = selectedAccount?.id == acc.id,
-                            onClick = { selectedAccount = acc },
+                            selected = selectedAccountId == acc.id,
+                            onClick = {
+                                selectedAccountId = acc.id
+                                sheetError = null
+                            },
                             label = { Text(acc.accountName) }
                         )
                     }
@@ -795,7 +802,7 @@ fun QuickAddAndPasteSheet(
 
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { amountText = it; sheetError = null },
                     label = { Text("Amount (₹)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -838,8 +845,8 @@ fun QuickAddAndPasteSheet(
 
                 Button(
                     onClick = {
-                        val acc = selectedAccount
-                        val amt = amountText.toDoubleOrNull()
+                        val acc = accounts.firstOrNull { it.id == selectedAccountId }
+                        val amt = parseMoneyInput(amountText)
                         if (acc == null) {
                             sheetError = "Select a bank account."
                             return@Button

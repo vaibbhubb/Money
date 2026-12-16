@@ -34,3 +34,18 @@ internal fun shouldApplyGmailBalance(
     val lowerBound = trustedImportTimeMillis ?: if (untouchedAccount) null else lastAccountWriteMillis
     return lowerBound == null || alertTimeMillis > lowerBound
 }
+
+internal const val MANUAL_DELTA_PREFIX = "money-manual-delta-v1:"
+
+internal fun manualDeltaTag(before: Double, after: Double): String =
+    MANUAL_DELTA_PREFIX + (after - before)
+
+internal fun reversedManualBalance(
+    currentBalance: Double,
+    metadata: String?,
+    noNewerAccountWrite: Boolean
+): Double? {
+    if (!noNewerAccountWrite || !currentBalance.isFinite() || metadata?.startsWith(MANUAL_DELTA_PREFIX) != true) return null
+    val appliedDelta = metadata.removePrefix(MANUAL_DELTA_PREFIX).toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+    return (currentBalance - appliedDelta).takeIf { it in -10_000_000.0..100_000_000.0 }
+}

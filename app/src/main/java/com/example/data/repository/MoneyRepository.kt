@@ -7,11 +7,14 @@ import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
 import com.example.data.model.CoachMessage
 import com.example.data.model.DEFAULT_CATEGORIES
+import com.example.data.model.MANUAL_DELTA_PREFIX
 import com.example.data.model.TransactionDirection
 import com.example.data.model.TransactionSource
-import com.example.data.model.USER_BANK_ACCOUNT_SEEDS
+import com.example.data.model.MANUAL_CASH_CHANNEL
 import com.example.data.model.balanceAfterTransaction
 import com.example.data.model.shouldApplyGmailBalance
+import com.example.data.model.manualDeltaTag
+import com.example.data.model.reversedManualBalance
 import com.example.data.model.UserProfileSettings
 import com.example.firebase.OperationType
 import com.example.firebase.handleFirestoreError
@@ -36,6 +39,12 @@ enum class TransactionSaveResult {
     INSERTED,
     INSERTED_LEDGER_ONLY,
     ALREADY_SAVED
+}
+
+enum class TransactionDeleteResult {
+    BALANCE_REVERSED,
+    LEDGER_ONLY,
+    ALREADY_DELETED,
 }
 
 class MoneyRepository(
@@ -141,61 +150,40 @@ class MoneyRepository(
     }
 
     suspend fun ensureUserInitialized(userId: String): Result<Unit> {
-        var currentPath = "users/$userId/settings/profile"
+        val currentPath = "users/$userId/settings/profile"
         return try {
             val uid = requireUserId(userId)
             val profileRef = userDoc(uid).collection("settings").document("profile")
-            val profileSnap = profileRef.get().await()
-            if (!profileSnap.exists()) {
-                profileRef.set(
-                    mapOf(
+            val messages = userDoc(uid).collection("coach_messages")
+            // Retain the original rule: never insert a fresh welcome into existing chat history.
+            val historyEmpty = messages.limit(1).get().await().isEmpty
+            val welcomeRef = messages.document("welcome_coach")
+            db.runTransaction { transaction ->
+                requireUserId(uid)
+                val profileMissing = !transaction.get(profileRef).exists()
+                val welcomeMissing = historyEmpty && !transaction.get(welcomeRef).exists()
+
+                if (profileMissing) {
+                    transaction.set(profileRef, mapOf(
                         "userId" to uid,
-                        "monthlyIncomeInr" to 60000.0,
-                        "monthlySavingsGoalInr" to 15000.0,
+                        "monthlyIncomeInr" to 0.0,
+                        "monthlySavingsGoalInr" to 0.0,
                         "categories" to DEFAULT_CATEGORIES,
                         "gmailConnected" to false,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
-
-            currentPath = "users/$uid/accounts"
-            val existingAccounts = userDoc(uid).collection("accounts").get().await()
-            val existingIds = existingAccounts.documents.map { it.id }.toSet()
-            for (seed in USER_BANK_ACCOUNT_SEEDS) {
-                if (seed.id !in existingIds) {
-                    currentPath = "users/$uid/accounts/${seed.id}"
-                    userDoc(uid).collection("accounts").document(seed.id).set(
-                        mapOf(
-                            "userId" to uid,
-                            "bankName" to seed.bankName,
-                            "accountName" to seed.accountName,
-                            "accountKind" to seed.accountKind.name,
-                            "balanceInr" to 0.0,
-                            "creditLimitInr" to seed.creditLimitInr,
-                            "alertChannel" to seed.alertChannel,
-                            "sortOrder" to seed.sortOrder,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
+                    ))
                 }
-            }
-
-            currentPath = "users/$uid/coach_messages"
-            val existingMessages = userDoc(uid).collection("coach_messages").limit(1).get().await()
-            if (existingMessages.isEmpty) {
-                val welcomeRef = userDoc(uid).collection("coach_messages").document("welcome_coach")
-                welcomeRef.set(
-                    mapOf(
+                if (welcomeMissing) {
+                    transaction.set(welcomeRef, mapOf(
                         "userId" to uid,
                         "role" to "COACH",
-                        "text" to "Namaste! Main tumhara Money coach hoon. Tumhare Kotak Savings, Kotak Credit Card, Slice Bank, Slice Savings aur PNB Savings sab ready hain. Upar se Gmail Sync dabao ya mujhse kuch bhi pucho — jaise \"Mera current balance kitna hai?\" ya \"₹1,700 wala skin care pe gya\".",
+                        "text" to "Namaste! Add your own accounts to track what comes in and what goes out. You can ask me about your spending once you’ve logged some transactions.",
                         "createdAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
-            }
+                    ))
+                }
+                Unit
+            }.await()
 
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -223,22 +211,16 @@ class MoneyRepository(
     suspend fun updateProfileTargets(
         userId: String,
         monthlyIncomeInr: Double,
-        monthlySavingsGoalInr: Double,
-        categories: List<String>
+        monthlySavingsGoalInr: Double
     ): Result<Unit> {
         val path = "users/$userId/settings/profile"
         return try {
             val uid = requireUserId(userId)
-            val sanitizedCats = categories
-                .map { it.trim().take(60) }
-                .filter { it.isNotEmpty() }
-                .distinct()
-                .take(40)
+            require(monthlyIncomeInr.isFinite() && monthlySavingsGoalInr.isFinite()) { "Enter valid amounts." }
             userDoc(uid).collection("settings").document("profile").update(
                 mapOf(
                     "monthlyIncomeInr" to monthlyIncomeInr.coerceIn(0.0, 100_000_000.0),
                     "monthlySavingsGoalInr" to monthlySavingsGoalInr.coerceIn(0.0, 100_000_000.0),
-                    "categories" to sanitizedCats,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -273,7 +255,6 @@ class MoneyRepository(
 
     suspend fun addCustomCategory(
         userId: String,
-        currentCategories: List<String>,
         newCategory: String
     ): Result<Unit> {
         val path = "users/$userId/settings/profile"
@@ -281,18 +262,69 @@ class MoneyRepository(
             val uid = requireUserId(userId)
             val cleaned = newCategory.trim().take(60)
             require(cleaned.isNotEmpty()) { "Category name cannot be empty." }
-            val updated = (currentCategories + cleaned).distinct().take(40)
-            userDoc(uid).collection("settings").document("profile").update(
-                mapOf(
-                    "categories" to updated,
+            val profileRef = userDoc(uid).collection("settings").document("profile")
+            db.runTransaction { transaction ->
+                requireUserId(uid)
+                val profile = transaction.get(profileRef).toObject(UserProfileSettings::class.java)
+                    ?: throw IllegalStateException("Profile is not ready yet. Try again.")
+                if (profile.categories.any { it.equals(cleaned, ignoreCase = true) }) return@runTransaction Unit
+                require(profile.categories.size < 40) { "You already have the maximum of 40 categories." }
+                transaction.update(profileRef, mapOf(
+                    "categories" to (profile.categories + cleaned),
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+                ))
+                Unit
+            }.await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addAccount(
+        userId: String,
+        accountName: String,
+        bankName: String,
+        kind: AccountKind,
+        balanceInr: Double,
+        creditLimitInr: Double?,
+    ): Result<String> {
+        val path = "users/$userId/accounts"
+        return try {
+            val uid = requireUserId(userId)
+            val name = accountName.trim()
+            val bank = bankName.trim().ifBlank { if (kind == AccountKind.CASH) "Cash" else "" }
+            require(name.length in 1..80) { "Enter an account name of up to 80 characters." }
+            require(bank.length in 1..60) { "Enter a bank or institution name of up to 60 characters." }
+            val isCard = kind == AccountKind.CREDIT_CARD
+            val minimum = if (isCard) 0.0 else -10_000_000.0
+            require(balanceInr in minimum..100_000_000.0) { "Enter a valid starting balance." }
+            val limit = if (isCard) creditLimitInr ?: 0.0 else 0.0
+            require(limit in 0.0..100_000_000.0) { "Enter a valid credit limit." }
+            val account = userDoc(uid).collection("accounts").document()
+            // Existing rules already support manual bank accounts. Treat a cash
+            // balance as liquid BANK storage but retain its dedicated UI type.
+            val storedKind = if (kind == AccountKind.CASH) AccountKind.BANK else kind
+            account.set(mapOf(
+                "userId" to uid,
+                "bankName" to bank,
+                "accountName" to name,
+                "accountKind" to storedKind.name,
+                "balanceInr" to balanceInr,
+                "creditLimitInr" to limit,
+                "alertChannel" to if (kind == AccountKind.CASH) MANUAL_CASH_CHANNEL else "Manual",
+                "sortOrder" to 50,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )).await()
+            Result.success(account.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
@@ -429,7 +461,13 @@ class MoneyRepository(
                     adjustIfUnreported = adjustAccountBalanceIfUnreported
                 )
 
-                transaction.set(docRef, payload + mapOf(
+                val reversible = newBalance != null && source == TransactionSource.MANUAL && reportedBalanceInr == null
+                val transactionData = if (reversible) {
+                    payload + ("sourceMessageId" to manualDeltaTag(currentAccount.balanceInr, requireNotNull(newBalance)))
+                } else {
+                    payload
+                }
+                transaction.set(docRef, transactionData + mapOf(
                     "bankName" to currentAccount.bankName.take(60),
                     "accountName" to currentAccount.accountName.take(80)
                 ))
@@ -492,13 +530,40 @@ class MoneyRepository(
         }
     }
 
-    suspend fun deleteTransaction(userId: String, transactionId: String): Result<Unit> {
+    suspend fun deleteTransaction(userId: String, transactionId: String): Result<TransactionDeleteResult> {
         val path = "users/$userId/transactions/$transactionId"
         return try {
             val uid = requireUserId(userId)
             require(transactionId.isNotBlank()) { "Transaction ID required." }
-            userDoc(uid).collection("transactions").document(transactionId).delete().await()
-            Result.success(Unit)
+            val user = userDoc(uid)
+            val ref = user.collection("transactions").document(transactionId)
+            val outcome = db.runTransaction { transaction ->
+                requireUserId(uid)
+                val entry = transaction.get(ref).toObject(BankTransaction::class.java)
+                    ?: return@runTransaction TransactionDeleteResult.ALREADY_DELETED
+                val accountRef = user.collection("accounts").document(entry.accountId)
+                val account = if (entry.source == TransactionSource.MANUAL.name &&
+                    entry.sourceMessageId?.startsWith(MANUAL_DELTA_PREFIX) == true
+                ) transaction.get(accountRef).toObject(BankAccount::class.java) else null
+                val reversed = account?.let {
+                    reversedManualBalance(
+                        currentBalance = it.balanceInr,
+                        metadata = entry.sourceMessageId,
+                        noNewerAccountWrite = entry.createdAt != null && it.updatedAt == entry.createdAt,
+                    )
+                }
+                transaction.delete(ref)
+                if (reversed != null) {
+                    transaction.update(accountRef, mapOf(
+                        "balanceInr" to reversed,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                    TransactionDeleteResult.BALANCE_REVERSED
+                } else {
+                    TransactionDeleteResult.LEDGER_ONLY
+                }
+            }.await()
+            Result.success(outcome)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

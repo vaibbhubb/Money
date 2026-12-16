@@ -14,6 +14,7 @@ import kotlin.math.abs
 enum class AccountKind(val label: String) {
     SAVINGS("Savings A/c"),
     BANK("Bank A/c"),
+    CASH("Cash"),
     CREDIT_CARD("Credit Card");
 
     companion object {
@@ -58,8 +59,8 @@ enum class CoachVerdict(val badgeLabel: String) {
 data class UserProfileSettings(
     @DocumentId val id: String = "profile",
     val userId: String = "",
-    val monthlyIncomeInr: Double = 60000.0,
-    val monthlySavingsGoalInr: Double = 15000.0,
+    val monthlyIncomeInr: Double = 0.0,
+    val monthlySavingsGoalInr: Double = 0.0,
     val categories: List<String> = DEFAULT_CATEGORIES,
     val gmailConnected: Boolean = false,
     val lastGmailSyncAt: Timestamp? = null,
@@ -77,13 +78,15 @@ data class BankAccount(
     val accountKind: String = AccountKind.SAVINGS.name,
     val balanceInr: Double = 0.0,
     val creditLimitInr: Double = 0.0,
-    val alertChannel: String = "Gmail Sync",
+    val alertChannel: String = "Manual",
     val sortOrder: Int = 0,
     val lastSyncedMessageId: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun kind(): AccountKind = AccountKind.fromRaw(accountKind)
+    fun kind(): AccountKind = if (accountKind == AccountKind.BANK.name && alertChannel == MANUAL_CASH_CHANNEL) {
+        AccountKind.CASH
+    } else AccountKind.fromRaw(accountKind)
     fun isLiquid(): Boolean = kind() != AccountKind.CREDIT_CARD
 }
 
@@ -127,14 +130,10 @@ data class CoachMessage(
     fun parsedVerdict(): CoachVerdict? = CoachVerdict.fromRaw(verdict)
 }
 
-data class DefaultAccountSeed(
-    val id: String,
-    val bankName: String,
-    val accountName: String,
-    val accountKind: AccountKind,
-    val creditLimitInr: Double,
-    val alertChannel: String,
-    val sortOrder: Int
+internal const val MANUAL_CASH_CHANNEL = "Manual cash"
+
+val LEGACY_GMAIL_ACCOUNT_IDS: Set<String> = setOf(
+    "kotak_savings", "kotak_credit_card", "slice_bank", "slice_savings", "pnb_savings"
 )
 
 val DEFAULT_CATEGORIES: List<String> = listOf(
@@ -151,53 +150,7 @@ val DEFAULT_CATEGORIES: List<String> = listOf(
     "Salary & Income"
 )
 
-val USER_BANK_ACCOUNT_SEEDS: List<DefaultAccountSeed> = listOf(
-    DefaultAccountSeed(
-        id = "kotak_savings",
-        bankName = "Kotak Bank",
-        accountName = "Kotak Savings",
-        accountKind = AccountKind.SAVINGS,
-        creditLimitInr = 0.0,
-        alertChannel = "Gmail Sync",
-        sortOrder = 0
-    ),
-    DefaultAccountSeed(
-        id = "kotak_credit_card",
-        bankName = "Kotak Bank",
-        accountName = "Kotak Credit Card",
-        accountKind = AccountKind.CREDIT_CARD,
-        creditLimitInr = 100000.0,
-        alertChannel = "Gmail Sync",
-        sortOrder = 1
-    ),
-    DefaultAccountSeed(
-        id = "slice_bank",
-        bankName = "Slice",
-        accountName = "Slice Bank",
-        accountKind = AccountKind.BANK,
-        creditLimitInr = 0.0,
-        alertChannel = "Gmail Sync",
-        sortOrder = 2
-    ),
-    DefaultAccountSeed(
-        id = "slice_savings",
-        bankName = "Slice",
-        accountName = "Slice Savings",
-        accountKind = AccountKind.SAVINGS,
-        creditLimitInr = 0.0,
-        alertChannel = "Gmail Sync",
-        sortOrder = 3
-    ),
-    DefaultAccountSeed(
-        id = "pnb_savings",
-        bankName = "Punjab National Bank",
-        accountName = "PNB Savings",
-        accountKind = AccountKind.SAVINGS,
-        creditLimitInr = 0.0,
-        alertChannel = "Gmail Only",
-        sortOrder = 4
-    )
-)
+
 
 fun formatInr(amount: Double, showDecimals: Boolean = false): String {
     val locale = Locale("en", "IN")

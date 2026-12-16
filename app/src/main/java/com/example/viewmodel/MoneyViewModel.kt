@@ -8,17 +8,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.MoneyAiRepository
 import com.example.data.gmail.GmailSyncRepository
+import com.example.data.gmail.gmailTransactionId
 import com.example.data.model.AccountKind
 import com.example.data.model.BankAccount
 import com.example.data.model.BankTransaction
 import com.example.data.model.CoachMessage
 import com.example.data.model.DEFAULT_CATEGORIES
+import com.example.data.model.LEGACY_GMAIL_ACCOUNT_IDS
 import com.example.data.model.TransactionDirection
 import com.example.data.model.TransactionSource
 import com.example.data.model.UserProfileSettings
 import com.example.data.model.formatInr
 import com.example.data.repository.MoneyRepository
 import com.example.data.repository.TransactionSaveResult
+import com.example.data.repository.TransactionDeleteResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import retrofit2.HttpException
 
 private const val TAG = "MoneyViewModel"
 
@@ -49,6 +53,9 @@ sealed interface MoneyUiState {
 
         val creditCardLimitInr: Double
             get() = accounts.filter { it.kind() == AccountKind.CREDIT_CARD }.sumOf { it.creditLimitInr }
+
+        val hasLegacyGmailAccounts: Boolean
+            get() = accounts.any { it.id in LEGACY_GMAIL_ACCOUNT_IDS }
 
         val pendingClarifications: List<BankTransaction>
             get() = transactions.filter {
@@ -128,6 +135,7 @@ class MoneyViewModel(
 
     // Kept in memory only for foreground session; never persisted to disk
     private var inMemoryGmailAccessToken: String? = null
+    private var gmailPageToken: String? = null
 
     val uiState: StateFlow<MoneyUiState> = combine(
         repository.observeProfileSettings(currentUserId),
@@ -190,6 +198,10 @@ class MoneyViewModel(
      */
     fun triggerForegroundGmailSync(activity: Activity) {
         if (_syncState.value.syncing) return
+        if ((uiState.value as? MoneyUiState.Ready)?.hasLegacyGmailAccounts != true) {
+            _syncState.value = SyncBannerState(errorMessage = "Gmail imports are only available for previously linked alert accounts. You can log transactions manually in any account.")
+            return
+        }
         viewModelScope.launch {
             _syncState.value = SyncBannerState(
                 syncing = true,
@@ -205,7 +217,7 @@ class MoneyViewModel(
                 if (authResult.hasResolution()) {
                     val sender = authResult.pendingIntent?.intentSender
                     if (sender != null) {
-                        _syncState.value = SyncBannerState(syncing = false)
+                        _syncState.value = SyncBannerState(syncing = true, statusMessage = "Waiting for Gmail permission…")
                         _pendingConsentIntent.value = IntentSenderRequest.Builder(sender).build()
                     } else {
                         _syncState.value = SyncBannerState(
@@ -282,35 +294,36 @@ class MoneyViewModel(
 
         val fetchResult = gmailRepository.fetchNewBankEmails(
             accessToken = accessToken,
-            alreadySyncedDocIds = existingIds
+            alreadySyncedDocIds = existingIds,
+            pageToken = gmailPageToken
         )
 
         fetchResult.onFailure { err ->
-            // Clear token on auth errors so next tap refreshes cleanly
-            if (err.message?.contains("401") == true || err.message?.contains("403") == true) {
+            val status = (err as? HttpException)?.code()
+            if (status == 401 || status == 403) {
                 inMemoryGmailAccessToken = null
+                gmailPageToken = null
+            } else if (status == 400 && gmailPageToken != null) {
+                gmailPageToken = null
             }
             _syncState.value = SyncBannerState(
-                syncing = false,
-                errorMessage = err.localizedMessage ?: "Gmail sync failed. Please check connection and retry."
+                errorMessage = when (status) {
+                    401, 403 -> "Gmail access could not be verified. Tap Sync Gmail to reconnect."
+                    400 -> "Gmail could not resume the previous scan. Tap Sync Gmail to start again."
+                    else -> "Gmail sync failed. Check your connection and try again."
+                }
             )
             return
         }
 
-        val emails = fetchResult.getOrDefault(emptyList())
-        if (emails.isEmpty()) {
-            repository.markGmailSynced(currentUserId, connected = true)
-            _syncState.value = SyncBannerState(
-                syncing = false,
-                statusMessage = "No new Kotak, Slice, or PNB alerts in the latest results."
-            )
-            return
-        }
+        val batch = fetchResult.getOrThrow()
+        val emails = batch.emails
+        gmailPageToken = batch.nextPageToken
 
         var syncedCount = 0
         var unclearCount = 0
         var unmatchedCount = 0
-        var failedCount = 0
+        var failedCount = batch.failedReads
         var ledgerOnlyCount = 0
         val accountMap = accounts.associateBy { it.id }
 
@@ -337,7 +350,7 @@ class MoneyViewModel(
                 unmatchedCount++
                 continue
             }
-            val docId = "gmail_${email.messageId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")}".take(120)
+            val docId = gmailTransactionId(email.messageId)
 
             val saveRes = repository.saveTransaction(
                 userId = currentUserId,
@@ -375,11 +388,16 @@ class MoneyViewModel(
         repository.markGmailSynced(currentUserId, connected = true)
 
         val summary = buildList {
-            add("Synced $syncedCount new transaction(s).")
+            if (emails.isEmpty() && failedCount == 0 && gmailPageToken == null) {
+                add("No more new alerts in the Gmail results scanned.")
+            } else {
+                add("Synced $syncedCount new transaction(s).")
+            }
             if (unclearCount > 0) add("$unclearCount need a category.")
             if (ledgerOnlyCount > 0) add("$ledgerOnlyCount older alert(s) added without changing balances.")
             if (unmatchedCount > 0) add("$unmatchedCount unmatched alert(s) skipped. Add them manually if needed.")
-            if (failedCount > 0) add("$failedCount could not be imported. You can retry.")
+            if (failedCount > 0) add("$failedCount could not be imported and were not marked as saved.")
+            if (gmailPageToken != null) add("Tap Sync Gmail to scan older results.")
         }.joinToString(" ")
         _syncState.value = SyncBannerState(syncing = false, statusMessage = summary)
         _snackbarMessage.value = summary
@@ -493,10 +511,13 @@ class MoneyViewModel(
         userNote: String? = null,
         addIfCustom: Boolean = false
     ) {
-        val ready = uiState.value as? MoneyUiState.Ready
         viewModelScope.launch {
-            if (addIfCustom && ready != null && category !in ready.settings.categories) {
-                repository.addCustomCategory(currentUserId, ready.settings.categories, category)
+            if (addIfCustom) {
+                val added = repository.addCustomCategory(currentUserId, category)
+                if (added.isFailure) {
+                    _snackbarMessage.value = added.exceptionOrNull()?.localizedMessage ?: "Could not add the category."
+                    return@launch
+                }
             }
             val res = repository.categorizeTransaction(
                 userId = currentUserId,
@@ -516,10 +537,32 @@ class MoneyViewModel(
         viewModelScope.launch {
             val res = repository.deleteTransaction(currentUserId, transactionId)
             res.onSuccess {
-                _snackbarMessage.value = "Transaction deleted"
+                _snackbarMessage.value = when (it) {
+                    TransactionDeleteResult.BALANCE_REVERSED -> "Transaction deleted and balance restored."
+                    TransactionDeleteResult.LEDGER_ONLY -> "Transaction deleted. Account balance was not changed; review it if needed."
+                    TransactionDeleteResult.ALREADY_DELETED -> "That transaction is already gone."
+                }
             }.onFailure { e ->
                 _snackbarMessage.value = e.localizedMessage ?: "Failed to delete transaction."
             }
+        }
+    }
+
+    fun addAccount(
+        accountName: String,
+        bankName: String,
+        kind: AccountKind,
+        balanceInr: Double,
+        creditLimitInr: Double?,
+        onDone: (Boolean, String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            repository.addAccount(currentUserId, accountName, bankName, kind, balanceInr, creditLimitInr)
+                .onSuccess {
+                    _snackbarMessage.value = "Account added."
+                    onDone(true, "Account added.")
+                }
+                .onFailure { onDone(false, it.localizedMessage ?: "Could not add the account.") }
         }
     }
 
@@ -540,13 +583,12 @@ class MoneyViewModel(
     }
 
     fun updateSavingsTargets(monthlyIncomeInr: Double, monthlySavingsGoalInr: Double) {
-        val ready = uiState.value as? MoneyUiState.Ready ?: return
+        if (uiState.value !is MoneyUiState.Ready) return
         viewModelScope.launch {
             val res = repository.updateProfileTargets(
                 userId = currentUserId,
                 monthlyIncomeInr = monthlyIncomeInr,
-                monthlySavingsGoalInr = monthlySavingsGoalInr,
-                categories = ready.settings.categories
+                monthlySavingsGoalInr = monthlySavingsGoalInr
             )
             res.onSuccess {
                 _snackbarMessage.value = "Savings target updated!"
@@ -589,32 +631,40 @@ class MoneyViewModel(
 
             aiRes.onSuccess { turn ->
                 // Apply any categorization actions identified by Gemini in Hinglish conversation
-                var updatedCategories = ready.settings.categories
+                val failedCategories = mutableSetOf<String>()
+                var failedActions = 0
                 for (newCat in turn.newCategoriesToSave) {
-                    if (newCat !in updatedCategories) {
-                        repository.addCustomCategory(currentUserId, updatedCategories, newCat)
-                        updatedCategories = (updatedCategories + newCat).distinct()
+                    if (repository.addCustomCategory(currentUserId, newCat).isFailure) {
+                        failedCategories.add(newCat.trim().lowercase())
                     }
                 }
                 for (action in turn.categoryActions) {
+                    if (action.category.trim().lowercase() in failedCategories) {
+                        failedActions++
+                        continue
+                    }
                     val exists = ready.transactions.any { it.id == action.transactionId }
                     if (exists) {
-                        repository.categorizeTransaction(
+                        val updated = repository.categorizeTransaction(
                             userId = currentUserId,
                             transactionId = action.transactionId,
                             category = action.category,
                             userNote = action.userNote.ifBlank { null }
                         )
+                        if (updated.isFailure) failedActions++
                     }
                 }
 
-                repository.appendCoachMessage(
+                val savedReply = repository.appendCoachMessage(
                     userId = currentUserId,
                     role = "COACH",
                     text = turn.replyText,
                     verdict = turn.verdict?.name,
                     linkedTransactionId = focusedTx?.id
                 )
+                if (savedReply.isFailure || failedCategories.isNotEmpty() || failedActions > 0) {
+                    _coachError.value = "Some of the coach’s changes could not be saved. Check your ledger before retrying."
+                }
                 _focusedTxForCoach.value = null
             }.onFailure { err ->
                 _coachError.value = err.localizedMessage ?: "Coach couldn't respond right now. Please try again."

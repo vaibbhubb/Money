@@ -50,4 +50,18 @@ class TransactionBalanceTest {
         org.junit.Assert.assertTrue(shouldApplyGmailBalance(100L, null, 200L, true))
         org.junit.Assert.assertFalse(shouldApplyGmailBalance(0L, null, null, true))
     }
+    @Test
+    fun reversingLatestManualDeltaRestoresPriorBalanceIncludingCardFloor() {
+        val tag = manualDeltaTag(20.0, 0.0)
+        assertEquals(20.0, reversedManualBalance(0.0, tag, noNewerAccountWrite = true))
+        assertEquals(100.0, reversedManualBalance(75.0, manualDeltaTag(100.0, 75.0), true))
+    }
+
+    @Test
+    fun neverReverseOlderLegacyOrMalformedProvenance() {
+        val tag = manualDeltaTag(100.0, 75.0)
+        assertNull(reversedManualBalance(90.0, tag, noNewerAccountWrite = false))
+        assertNull(reversedManualBalance(75.0, null, noNewerAccountWrite = true))
+        assertNull(reversedManualBalance(75.0, MANUAL_DELTA_PREFIX + "NaN", noNewerAccountWrite = true))
+    }
 }

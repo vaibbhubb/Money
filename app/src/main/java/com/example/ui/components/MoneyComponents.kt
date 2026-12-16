@@ -93,23 +93,14 @@ import com.example.data.model.formatInr
 import com.example.data.model.formatShortDate
 import com.example.ui.theme.CurrencyRowStyle
 import com.example.ui.theme.JadeHighlight
-import com.example.ui.theme.KotakCrimson
-import com.example.ui.theme.PnbMaroon
-import com.example.ui.theme.SlicePlum
 import com.example.ui.theme.TerracottaSpend
 import com.example.ui.theme.WarmAmberAlert
-
-fun bankAccentColor(bankName: String): Color = when {
-    bankName.contains("Kotak", ignoreCase = true) -> KotakCrimson
-    bankName.contains("Slice", ignoreCase = true) -> SlicePlum
-    bankName.contains("Punjab", ignoreCase = true) || bankName.contains("PNB", ignoreCase = true) -> PnbMaroon
-    else -> JadeHighlight
-}
 
 fun accountIcon(kind: AccountKind): ImageVector = when (kind) {
     AccountKind.CREDIT_CARD -> Icons.Rounded.CreditCard
     AccountKind.BANK -> Icons.Rounded.AccountBalanceWallet
     AccountKind.SAVINGS -> Icons.Rounded.AccountBalance
+    AccountKind.CASH -> Icons.Rounded.AccountBalanceWallet
 }
 
 fun categoryIcon(category: String): ImageVector = when (category.lowercase()) {
@@ -260,7 +251,7 @@ fun TransactionRowCard(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(bankAccentColor(transaction.bankName))
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                     Text(
                         text = "${transaction.accountName} • ${transaction.category}",
@@ -331,12 +322,12 @@ fun AccountBalanceEditDialog(
     val isCreditCard = account.kind() == AccountKind.CREDIT_CARD
     var balanceText by remember(account.id) {
         mutableStateOf(
-            if (account.balanceInr == 0.0) "" else account.balanceInr.toLong().toString()
+            formatMoneyInput(account.balanceInr)
         )
     }
     var limitText by remember(account.id) {
         mutableStateOf(
-            if (account.creditLimitInr == 0.0) "" else account.creditLimitInr.toLong().toString()
+            formatMoneyInput(account.creditLimitInr)
         )
     }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -361,7 +352,7 @@ fun AccountBalanceEditDialog(
                 OutlinedTextField(
                     value = balanceText,
                     onValueChange = {
-                        balanceText = it.filter { ch -> ch.isDigit() || ch == '.' || ch == '-' }
+                        balanceText = it
                         errorMsg = null
                     },
                     label = {
@@ -378,7 +369,7 @@ fun AccountBalanceEditDialog(
                     OutlinedTextField(
                         value = limitText,
                         onValueChange = {
-                            limitText = it.filter { ch -> ch.isDigit() || ch == '.' }
+                            limitText = it
                             errorMsg = null
                         },
                         label = { Text("Credit Card Limit (₹)") },
@@ -412,12 +403,16 @@ fun AccountBalanceEditDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val parsedBalance = balanceText.toDoubleOrNull()
+                    val parsedBalance = parseMoneyInput(balanceText, allowNegative = true)
                     if (parsedBalance == null) {
                         errorMsg = "Enter a valid rupee amount."
                         return@Button
                     }
-                    val parsedLimit = if (isCreditCard) limitText.toDoubleOrNull() else null
+                    val parsedLimit = if (isCreditCard) parseMoneyInput(limitText) else null
+                    if (isCreditCard && parsedLimit == null) {
+                        errorMsg = "Enter a valid credit limit of ₹0 or more."
+                        return@Button
+                    }
                     onSave(parsedBalance, parsedLimit)
                     onDismiss()
                 },
@@ -607,7 +602,7 @@ fun PreSpendAskDialog(
                         amt != null ->
                             "Mera current balance kitna hai? Kya ₹${amt.toLong()} spend karna good to go hai?"
                         else ->
-                            "Mera current balance kitna hai across Kotak, Slice aur PNB? Abhi kitna safe hai spend karna?"
+                            "Mera current balance kitna hai across my accounts? Abhi kitna safe hai spend karna?"
                     }
                     onDismiss()
                     onAskCoach(prompt)
@@ -643,7 +638,7 @@ fun QuickAddAndPasteSheet(
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(1) }
 
     // Paste Email State
     var rawEmailText by remember { mutableStateOf("") }
@@ -651,7 +646,7 @@ fun QuickAddAndPasteSheet(
     var sheetError by remember { mutableStateOf<String?>(null) }
 
     // Manual Entry State
-    var selectedAccount by remember(accounts) { mutableStateOf(accounts.firstOrNull()) }
+    var selectedAccountId by remember { mutableStateOf<String?>(null) }
     var amountText by remember { mutableStateOf("") }
     var direction by remember { mutableStateOf(TransactionDirection.DEBIT) }
     var merchantText by remember { mutableStateOf("") }
@@ -672,7 +667,7 @@ fun QuickAddAndPasteSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Log Transaction or Parse Bank Email",
+                text = "Add a transaction",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -710,7 +705,7 @@ fun QuickAddAndPasteSheet(
 
             if (selectedTab == 0) {
                 Text(
-                    text = "Paste any Kotak, Slice, or Punjab National Bank email alert below. Gemini extracts the bank account, amount, balance, and asks if a category is unclear.",
+                    text = "Optional: paste a supported bank alert (Kotak, Slice, or Punjab National Bank). If the account can’t be identified, use Manual Entry.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -720,7 +715,7 @@ fun QuickAddAndPasteSheet(
                     onValueChange = { rawEmailText = it; sheetError = null },
                     label = { Text("Bank email alert text") },
                     placeholder = {
-                        Text("e.g. INR 1,700.00 debited from your PNB A/c XX4321 via UPI to VPA... Avl Bal INR 24,300")
+                        Text("e.g. INR 1,700.00 debited from A/c XX4321. Available balance INR 24,300.")
                     },
                     minLines = 4,
                     maxLines = 6,
@@ -780,14 +775,17 @@ fun QuickAddAndPasteSheet(
                 }
 
                 Text(
-                    text = "Select Bank Account",
+                    text = "Choose an account",
                     style = MaterialTheme.typography.labelLarge
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(accounts, key = { it.id }) { acc ->
                         FilterChip(
-                            selected = selectedAccount?.id == acc.id,
-                            onClick = { selectedAccount = acc },
+                            selected = selectedAccountId == acc.id,
+                            onClick = {
+                                selectedAccountId = acc.id
+                                sheetError = null
+                            },
                             label = { Text(acc.accountName) }
                         )
                     }
@@ -795,7 +793,7 @@ fun QuickAddAndPasteSheet(
 
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { amountText = it; sheetError = null },
                     label = { Text("Amount (₹)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -838,8 +836,8 @@ fun QuickAddAndPasteSheet(
 
                 Button(
                     onClick = {
-                        val acc = selectedAccount
-                        val amt = amountText.toDoubleOrNull()
+                        val acc = accounts.firstOrNull { it.id == selectedAccountId }
+                        val amt = parseMoneyInput(amountText)
                         if (acc == null) {
                             sheetError = "Select a bank account."
                             return@Button

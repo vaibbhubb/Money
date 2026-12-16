@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.model.AccountKind
 import com.example.data.model.formatInr
 import com.example.ui.components.categoryIcon
 import com.example.ui.theme.CurrencyCardStyle
@@ -65,11 +66,13 @@ fun SavingsScreen(
 ) {
     var showEditTargetsDialog by remember { mutableStateOf(false) }
 
-    val savingsGoal = state.settings.monthlySavingsGoalInr.coerceAtLeast(1.0)
+    val savingsGoal = state.settings.monthlySavingsGoalInr
     val estimatedSavings = state.estimatedMonthlySavingsInr
-    val progressRatio = (estimatedSavings / savingsGoal).toFloat().coerceIn(0f, 1f)
-    val ccLimit = state.creditCardLimitInr.coerceAtLeast(1.0)
-    val ccUtil = (state.creditCardDueInr / ccLimit).toFloat().coerceIn(0f, 1f)
+    val progressRatio = savingsGoal.takeIf { it > 0 }?.let { (estimatedSavings / it).toFloat().coerceIn(0f, 1f) }
+    val creditCards = state.accounts.filter { it.kind() == AccountKind.CREDIT_CARD }
+    val hasAllLimits = creditCards.isNotEmpty() && creditCards.all { it.creditLimitInr > 0.0 }
+    val ccUtil = state.creditCardLimitInr.takeIf { hasAllLimits && it > 0 }
+        ?.let { (state.creditCardDueInr / it).toFloat().coerceIn(0f, 1f) }
     val totalMonthSpend = state.currentMonthSpendInr.coerceAtLeast(1.0)
 
     if (showEditTargetsDialog) {
@@ -156,20 +159,20 @@ fun SavingsScreen(
                             drawArc(
                                 color = activeColor,
                                 startAngle = -90f,
-                                sweepAngle = 360f * progressRatio,
+                                sweepAngle = 360f * (progressRatio ?: 0f),
                                 useCenter = false,
                                 style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                             )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "${(progressRatio * 100).roundToInt()}%",
+                                text = progressRatio?.let { "${(it * 100).roundToInt()}%" } ?: "—",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "of goal",
+                                text = if (progressRatio != null) "of goal" else "No goal",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -205,9 +208,10 @@ fun SavingsScreen(
             }
         }
 
-        // Kotak Credit Card Utilization Gauge
+        // Credit card utilization
         item(key = "cc_utilization") {
             val barColor = when {
+                ccUtil == null -> MaterialTheme.colorScheme.onSurfaceVariant
                 ccUtil >= 0.5f -> TerracottaSpend
                 ccUtil >= 0.3f -> WarmAmberAlert
                 else -> JadeHighlight
@@ -230,32 +234,31 @@ fun SavingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.CreditCard,
-                                contentDescription = "Kotak Credit Card",
+                                contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Kotak Credit Card Utilization",
+                                text = "Credit card utilization",
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
                         Text(
-                            text = "${(ccUtil * 100).roundToInt()}%",
+                            text = ccUtil?.let { "${(it * 100).roundToInt()}%" } ?: "—",
                             style = CurrencyRowStyle,
                             color = barColor
                         )
                     }
 
-                    LinearProgressIndicator(
-                        progress = { ccUtil },
-                        color = barColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(50))
-                    )
+                    if (ccUtil != null) {
+                        LinearProgressIndicator(
+                            progress = { ccUtil },
+                            color = barColor,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50))
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -267,7 +270,11 @@ fun SavingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Limit: ${formatInr(state.creditCardLimitInr)}",
+                            text = when {
+                                creditCards.isEmpty() -> "No cards added"
+                                !hasAllLimits -> "Set card limits"
+                                else -> "Limit: ${formatInr(state.creditCardLimitInr)}"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -294,7 +301,7 @@ fun SavingsScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Sync your Gmail bank alerts or log a spend to see your category breakdown across Skin Care, Gym, Food, and more.",
+                        text = "Log a transaction to see your spending by category.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(18.dp)

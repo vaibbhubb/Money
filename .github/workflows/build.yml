@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "release/v1.1.0" ]
     tags: [ "v*" ]
   workflow_dispatch:
 
@@ -125,3 +125,25 @@ jobs:
         with:
           name: Money ${{ github.ref_name }}
           files: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish requested release from main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ -f .github/android-release-version ]] || exit 0
+          read -r tag < .github/android-release-version
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version="$(sed -nE 's/^[[:space:]]*versionName = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' app/build.gradle.kts)"
+          [[ "$tag" == "v$version" ]] || { echo "::error::Release tag does not match Android versionName."; exit 1; }
+          lookup_status=0
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null || lookup_status=$?
+          case "$lookup_status" in
+            0) echo "Tag $tag already exists; existing releases are not overwritten."; exit 0 ;;
+            2) ;;
+            *) exit "$lookup_status" ;;
+          esac
+          gh release create "$tag" app/build/outputs/apk/debug/app-debug.apk \
+            --target "$RELEASE_COMMIT" --title "Money $tag" --generate-notes

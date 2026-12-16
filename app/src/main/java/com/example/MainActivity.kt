@@ -73,6 +73,7 @@ import com.example.data.ai.MoneyAiRepository
 import com.example.data.gmail.GmailSyncRepository
 import com.example.data.repository.MoneyRepository
 import com.example.firebase.configureAppCheck
+import com.example.ui.components.AccountCreationDialog
 import com.example.ui.components.QuickAddAndPasteSheet
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CoachScreen
@@ -173,6 +174,7 @@ private fun AuthenticatedMoneyShell(
 
     var currentTab by rememberSaveable { mutableStateOf(MoneyTab.HOME) }
     var showQuickAddSheet by remember { mutableStateOf(false) }
+    var showAddAccount by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     // Return to Home on system Back from secondary tabs
@@ -202,6 +204,15 @@ private fun AuthenticatedMoneyShell(
 
     val readyState = uiState as? MoneyUiState.Ready
     val pendingCount = readyState?.pendingClarifications?.size ?: 0
+
+    if (showAddAccount && readyState != null) {
+        AccountCreationDialog(
+            onDismiss = { showAddAccount = false },
+            onSave = { accountName, bankName, kind, balance, limit, onDone ->
+                viewModel.addAccount(accountName, bankName, kind, balance, limit, onDone)
+            }
+        )
+    }
 
     if (showQuickAddSheet && readyState != null) {
         QuickAddAndPasteSheet(
@@ -300,7 +311,7 @@ private fun AuthenticatedMoneyShell(
                                     CircularProgressIndicator()
                                     Spacer(modifier = Modifier.height(12.dp))
                                     Text(
-                                        text = "Loading your Kotak, Slice & PNB accounts...",
+                                        text = "Loading your accounts...",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -337,6 +348,10 @@ private fun AuthenticatedMoneyShell(
                             }
 
                             is MoneyUiState.Ready -> {
+                                val openEntry: () -> Unit = {
+                                    if (s.accounts.isEmpty()) showAddAccount = true
+                                    else showQuickAddSheet = true
+                                }
                                 when (currentTab) {
                                     MoneyTab.HOME -> HomeScreen(
                                         state = s,
@@ -348,7 +363,8 @@ private fun AuthenticatedMoneyShell(
                                                 viewModel.triggerForegroundGmailSync(activity)
                                             }
                                         },
-                                        onOpenQuickAdd = { showQuickAddSheet = true },
+                                        onOpenQuickAdd = openEntry,
+                                        onAddAccount = { showAddAccount = true },
                                         onAskCoachPrompt = { prompt ->
                                             currentTab = MoneyTab.COACH
                                             viewModel.sendCoachMessage(prompt)
@@ -395,7 +411,7 @@ private fun AuthenticatedMoneyShell(
                                         onSelectAccountFilter = { id ->
                                             viewModel.setAccountFilter(id)
                                         },
-                                        onOpenQuickAdd = { showQuickAddSheet = true },
+                                        onOpenQuickAdd = openEntry,
                                         onCategorizeTransaction = { txId, cat, note, isCustom ->
                                             viewModel.categorizeTransaction(txId, cat, note, isCustom)
                                         },

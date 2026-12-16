@@ -1,6 +1,6 @@
 # Money
 
-Money is an Android finance tracker built with Kotlin and Jetpack Compose. It tracks balances and transactions, can read bank-alert email from Gmail after the user connects an account, and includes a Gemini-powered spending coach through Firebase AI Logic.
+Money is an Android finance tracker built with Kotlin and Jetpack Compose. Add your own bank, savings, credit card, or cash accounts and track balances and transactions manually. Optional Gmail import supports only the bank alerts the app can recognize, and a Gemini-powered spending coach is available through Firebase AI Logic.
 
 ## Get Money on Android
 
@@ -9,6 +9,14 @@ Money is an Android finance tracker built with Kotlin and Jetpack Compose. It tr
 Download the APK on your Android phone, open it, and follow the install prompt. If asked, allow your browser or file manager to install apps from this source. Money supports Android 7.0 (API 24) and newer.
 
 The APK is published with each versioned GitHub Release. You can also [browse all releases](https://github.com/vaibbhubb/Money/releases) or [read about the app](https://vaibbhubb.in/money/).
+
+## Set up your accounts
+
+1. Sign in and choose **Add account**.
+2. Enter your own bank or wallet name, choose an account type, and set its opening balance. For a credit card, enter the outstanding amount rather than your available credit.
+3. Open the ledger to add transactions. No bank login or Gmail connection is needed for manual tracking.
+
+Existing accounts and transactions stay in place. Gmail import is optional and currently checks for recognized Kotak, Slice, and Punjab National Bank alerts. It skips alerts it cannot safely match; you can enter those transactions manually.
 
 ## Google sign-in and CI signing
 

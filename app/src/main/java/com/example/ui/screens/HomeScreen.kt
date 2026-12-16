@@ -67,7 +67,6 @@ import com.example.ui.components.CategorizeTransactionDialog
 import com.example.ui.components.PreSpendAskDialog
 import com.example.ui.components.TransactionRowCard
 import com.example.ui.components.accountIcon
-import com.example.ui.components.bankAccentColor
 import com.example.ui.theme.CurrencyCardStyle
 import com.example.ui.theme.CurrencyHeroStyle
 import com.example.ui.theme.ForestEmerald
@@ -82,6 +81,7 @@ fun HomeScreen(
     userDisplayName: String?,
     onSyncGmailClick: () -> Unit,
     onOpenQuickAdd: () -> Unit,
+    onAddAccount: () -> Unit,
     onAskCoachPrompt: (String) -> Unit,
     onTellCoachAboutTx: (BankTransaction) -> Unit,
     onQuickCategorize: (transactionId: String, category: String, note: String?, isCustom: Boolean) -> Unit,
@@ -149,7 +149,12 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = formatRelativeSyncTime(state.settings.lastGmailSyncAt) + " • Foreground only",
+                        text = when {
+                            state.hasLegacyGmailAccounts && state.settings.gmailConnected ->
+                                formatRelativeSyncTime(state.settings.lastGmailSyncAt)
+                            state.hasLegacyGmailAccounts -> "Optional bank-alert import"
+                            else -> "Manual tracking works without Gmail"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -159,34 +164,36 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilledTonalButton(
-                        onClick = onSyncGmailClick,
-                        enabled = !syncState.syncing,
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag("sync_gmail_button")
-                    ) {
-                        if (syncState.syncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Sync,
-                                contentDescription = "Sync Gmail",
-                                modifier = Modifier.size(17.dp)
+                    if (state.hasLegacyGmailAccounts) {
+                        FilledTonalButton(
+                            onClick = onSyncGmailClick,
+                            enabled = !syncState.syncing,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("sync_gmail_button")
+                        ) {
+                            if (syncState.syncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Sync,
+                                    contentDescription = "Sync Gmail",
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (state.settings.gmailConnected) {
+                                    stringResource(R.string.sync_gmail_now)
+                                } else {
+                                    stringResource(R.string.connect_gmail)
+                                },
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (state.settings.gmailConnected) {
-                                stringResource(R.string.sync_gmail_now)
-                            } else {
-                                stringResource(R.string.connect_gmail)
-                            },
-                            style = MaterialTheme.typography.labelLarge
-                        )
                     }
 
                     IconButton(
@@ -310,7 +317,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             HeroStatPill(
-                                label = "Kotak CC Due",
+                                label = "Card Due",
                                 value = formatInr(state.creditCardDueInr),
                                 modifier = Modifier.weight(1f)
                             )
@@ -363,12 +370,12 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Add or paste email",
+                                    contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Add / Paste",
+                                    text = if (state.accounts.isEmpty()) "Add account" else "Add entry",
                                     style = MaterialTheme.typography.labelLarge,
                                     maxLines = 1
                                 )
@@ -379,25 +386,41 @@ fun HomeScreen(
             }
         }
 
-        // 4. Individual Bank Account Balances (All 5 accounts clearly visible on Home!)
+        // 4. Accounts
         item(key = "accounts_header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = stringResource(R.string.your_bank_accounts),
+                        text = "Your accounts",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Tap any account to update balance or filter ledger",
+                        text = if (state.accounts.isEmpty()) {
+                            "Add a bank account, card, or cash wallet to get started."
+                        } else {
+                            "Tap an account to edit its balance or view its ledger."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+
+        item(key = "add_account") {
+            val description = if (state.accounts.isEmpty()) "Add your first account" else "Add another account"
+            FilledTonalButton(
+                onClick = onAddAccount,
+                modifier = Modifier.fillMaxWidth().testTag("add_account_button")
+            ) {
+                Icon(imageVector = Icons.Rounded.Add, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(description)
             }
         }
 
@@ -501,7 +524,11 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Tap Sync Gmail above to read Kotak, Slice & PNB alert emails, or tap Add / Paste to paste any bank alert right now.",
+                            text = if (state.accounts.isEmpty()) {
+                                "Add your first account to start logging income or spending."
+                            } else {
+                                "Add an entry manually, or use optional email import for supported alerts."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -558,7 +585,7 @@ private fun BankAccountBalanceCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val accent = bankAccentColor(account.bankName)
+    val accent = MaterialTheme.colorScheme.primary
     val isCc = account.kind() == AccountKind.CREDIT_CARD
 
     Surface(
@@ -628,9 +655,10 @@ private fun BankAccountBalanceCard(
                 )
                 Text(
                     text = if (isCc) {
-                        "Due • Limit ${formatInr(account.creditLimitInr)}"
+                        if (account.creditLimitInr > 0) "Due • Limit ${formatInr(account.creditLimitInr)}" else "Due • No limit set"
                     } else {
-                        "${account.kind().label} • ${account.alertChannel}"
+                        account.bankName.takeIf { it.isNotBlank() && account.kind() != AccountKind.CASH }
+                            ?.let { "${account.kind().label} • $it" } ?: account.kind().label
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

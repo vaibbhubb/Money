@@ -159,7 +159,7 @@ class MoneyViewModel(
                 .firstOrNull()
             if (firestoreError == null && error is CancellationException) throw error
             val rootError = firestoreError ?: error
-            Log.w(TAG, "Error observing Money Firestore streams", rootError)
+            Log.w(TAG, "Could not observe Money data (${firestoreError?.code?.name ?: "UNKNOWN"})")
             emit(MoneyUiState.Error(rootError.message ?: "Failed to load your financial data."))
         }
         .stateIn(

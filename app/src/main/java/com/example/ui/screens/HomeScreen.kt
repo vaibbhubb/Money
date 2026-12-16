@@ -149,10 +149,11 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = if (state.settings.gmailConnected) {
-                            formatRelativeSyncTime(state.settings.lastGmailSyncAt)
-                        } else {
-                            "Manual tracking works without Gmail"
+                        text = when {
+                            state.hasLegacyGmailAccounts && state.settings.gmailConnected ->
+                                formatRelativeSyncTime(state.settings.lastGmailSyncAt)
+                            state.hasLegacyGmailAccounts -> "Optional bank-alert import"
+                            else -> "Manual tracking works without Gmail"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -163,34 +164,36 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilledTonalButton(
-                        onClick = onSyncGmailClick,
-                        enabled = !syncState.syncing && state.accounts.isNotEmpty(),
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag("sync_gmail_button")
-                    ) {
-                        if (syncState.syncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Sync,
-                                contentDescription = "Sync Gmail",
-                                modifier = Modifier.size(17.dp)
+                    if (state.hasLegacyGmailAccounts) {
+                        FilledTonalButton(
+                            onClick = onSyncGmailClick,
+                            enabled = !syncState.syncing,
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.testTag("sync_gmail_button")
+                        ) {
+                            if (syncState.syncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.Sync,
+                                    contentDescription = "Sync Gmail",
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (state.settings.gmailConnected) {
+                                    stringResource(R.string.sync_gmail_now)
+                                } else {
+                                    stringResource(R.string.connect_gmail)
+                                },
+                                style = MaterialTheme.typography.labelLarge
                             )
                         }
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (state.settings.gmailConnected) {
-                                stringResource(R.string.sync_gmail_now)
-                            } else {
-                                stringResource(R.string.connect_gmail)
-                            },
-                            style = MaterialTheme.typography.labelLarge
-                        )
                     }
 
                     IconButton(

@@ -93,23 +93,14 @@ import com.example.data.model.formatInr
 import com.example.data.model.formatShortDate
 import com.example.ui.theme.CurrencyRowStyle
 import com.example.ui.theme.JadeHighlight
-import com.example.ui.theme.KotakCrimson
-import com.example.ui.theme.PnbMaroon
-import com.example.ui.theme.SlicePlum
 import com.example.ui.theme.TerracottaSpend
 import com.example.ui.theme.WarmAmberAlert
-
-fun bankAccentColor(bankName: String): Color = when {
-    bankName.contains("Kotak", ignoreCase = true) -> KotakCrimson
-    bankName.contains("Slice", ignoreCase = true) -> SlicePlum
-    bankName.contains("Punjab", ignoreCase = true) || bankName.contains("PNB", ignoreCase = true) -> PnbMaroon
-    else -> JadeHighlight
-}
 
 fun accountIcon(kind: AccountKind): ImageVector = when (kind) {
     AccountKind.CREDIT_CARD -> Icons.Rounded.CreditCard
     AccountKind.BANK -> Icons.Rounded.AccountBalanceWallet
     AccountKind.SAVINGS -> Icons.Rounded.AccountBalance
+    AccountKind.CASH -> Icons.Rounded.AccountBalanceWallet
 }
 
 fun categoryIcon(category: String): ImageVector = when (category.lowercase()) {
@@ -260,7 +251,7 @@ fun TransactionRowCard(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(CircleShape)
-                            .background(bankAccentColor(transaction.bankName))
+                            .background(MaterialTheme.colorScheme.primary)
                     )
                     Text(
                         text = "${transaction.accountName} • ${transaction.category}",
@@ -611,7 +602,7 @@ fun PreSpendAskDialog(
                         amt != null ->
                             "Mera current balance kitna hai? Kya ₹${amt.toLong()} spend karna good to go hai?"
                         else ->
-                            "Mera current balance kitna hai across Kotak, Slice aur PNB? Abhi kitna safe hai spend karna?"
+                            "Mera current balance kitna hai across my accounts? Abhi kitna safe hai spend karna?"
                     }
                     onDismiss()
                     onAskCoach(prompt)
@@ -647,7 +638,7 @@ fun QuickAddAndPasteSheet(
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember { mutableIntStateOf(1) }
 
     // Paste Email State
     var rawEmailText by remember { mutableStateOf("") }
@@ -676,7 +667,7 @@ fun QuickAddAndPasteSheet(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "Log Transaction or Parse Bank Email",
+                text = "Add a transaction",
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -714,7 +705,7 @@ fun QuickAddAndPasteSheet(
 
             if (selectedTab == 0) {
                 Text(
-                    text = "Paste any Kotak, Slice, or Punjab National Bank email alert below. Gemini extracts the bank account, amount, balance, and asks if a category is unclear.",
+                    text = "Optional: paste a supported bank alert (Kotak, Slice, or Punjab National Bank). If the account can’t be identified, use Manual Entry.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -724,7 +715,7 @@ fun QuickAddAndPasteSheet(
                     onValueChange = { rawEmailText = it; sheetError = null },
                     label = { Text("Bank email alert text") },
                     placeholder = {
-                        Text("e.g. INR 1,700.00 debited from your PNB A/c XX4321 via UPI to VPA... Avl Bal INR 24,300")
+                        Text("e.g. INR 1,700.00 debited from A/c XX4321. Available balance INR 24,300.")
                     },
                     minLines = 4,
                     maxLines = 6,
@@ -784,7 +775,7 @@ fun QuickAddAndPasteSheet(
                 }
 
                 Text(
-                    text = "Select Bank Account",
+                    text = "Choose an account",
                     style = MaterialTheme.typography.labelLarge
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

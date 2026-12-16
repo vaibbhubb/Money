@@ -165,7 +165,7 @@ fun LedgerScreen(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Add / Paste")
+                    Text(if (state.accounts.isEmpty()) "Add account" else "Add entry")
                 }
             }
         }
@@ -222,7 +222,7 @@ fun LedgerScreen(
                             )
                             Text(
                                 text = if (isCc) {
-                                    "Unbilled due • Limit ${formatInr(selectedAccount.creditLimitInr)}"
+                                    if (selectedAccount.creditLimitInr > 0) "Unbilled due • Limit ${formatInr(selectedAccount.creditLimitInr)}" else "Unbilled due • No limit set"
                                 } else {
                                     "${selectedAccount.kind().label} • ${selectedAccount.alertChannel}"
                                 },
@@ -250,7 +250,7 @@ fun LedgerScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Search merchant, Skin Care, Gym, Kotak...") },
+                placeholder = { Text("Search merchants, accounts, or categories") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Search,
@@ -314,7 +314,11 @@ fun LedgerScreen(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Sync Gmail from Home or tap Add / Paste above to log an expense or paste a bank email.",
+                            text = if (state.accounts.isEmpty()) {
+                                "Add an account to start logging transactions."
+                            } else {
+                                "Change your filters or add a transaction."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

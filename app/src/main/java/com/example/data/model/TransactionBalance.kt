@@ -22,3 +22,15 @@ internal fun balanceAfterTransaction(
     }
     return balance.coerceIn(-10_000_000.0, 100_000_000.0)
 }
+
+
+internal fun shouldApplyGmailBalance(
+    alertTimeMillis: Long,
+    trustedImportTimeMillis: Long?,
+    lastAccountWriteMillis: Long?,
+    untouchedAccount: Boolean
+): Boolean {
+    if (alertTimeMillis <= 0L) return false
+    val lowerBound = trustedImportTimeMillis ?: if (untouchedAccount) null else lastAccountWriteMillis
+    return lowerBound == null || alertTimeMillis > lowerBound
+}

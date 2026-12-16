@@ -36,4 +36,18 @@ class TransactionBalanceTest {
             balanceAfterTransaction(1000.0, AccountKind.SAVINGS, TransactionDirection.DEBIT, Double.POSITIVE_INFINITY, null, true)
         }
     }
+    @Test
+    fun oldOrSameTimeAlertsCannotOverwriteANewerImportedBalance() {
+        org.junit.Assert.assertFalse(shouldApplyGmailBalance(100L, 200L, 500L, false))
+        org.junit.Assert.assertFalse(shouldApplyGmailBalance(200L, 200L, 500L, false))
+        org.junit.Assert.assertTrue(shouldApplyGmailBalance(250L, 200L, 500L, false))
+    }
+
+    @Test
+    fun manualOrLegacyBalanceUsesAccountWriteTimeButUntouchedAccountCanImportHistory() {
+        org.junit.Assert.assertFalse(shouldApplyGmailBalance(100L, null, 200L, false))
+        org.junit.Assert.assertTrue(shouldApplyGmailBalance(250L, null, 200L, false))
+        org.junit.Assert.assertTrue(shouldApplyGmailBalance(100L, null, 200L, true))
+        org.junit.Assert.assertFalse(shouldApplyGmailBalance(0L, null, null, true))
+    }
 }

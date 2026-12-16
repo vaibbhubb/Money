@@ -275,7 +275,10 @@ class MoneyViewModel(
         )
 
         val existingIds = repository.getExistingTransactionIds(currentUserId)
-            .getOrElse { emptySet() }
+            .getOrElse {
+                _syncState.value = SyncBannerState(errorMessage = "Could not check previously synced transactions. Try again.")
+                return
+            }
 
         val fetchResult = gmailRepository.fetchNewBankEmails(
             accessToken = accessToken,
@@ -299,7 +302,7 @@ class MoneyViewModel(
             repository.markGmailSynced(currentUserId, connected = true)
             _syncState.value = SyncBannerState(
                 syncing = false,
-                statusMessage = "All caught up! No new Kotak, Slice, or PNB alert emails."
+                statusMessage = "No new Kotak, Slice, or PNB alerts in the latest results."
             )
             return
         }
@@ -308,6 +311,7 @@ class MoneyViewModel(
         var unclearCount = 0
         var unmatchedCount = 0
         var failedCount = 0
+        var ledgerOnlyCount = 0
         val accountMap = accounts.associateBy { it.id }
 
         for ((index, email) in emails.sortedBy { it.receivedAtMillis }.withIndex()) {
@@ -357,11 +361,14 @@ class MoneyViewModel(
                 reportedBalanceInr = parsed.reportedBalanceInr,
                 adjustAccountBalanceIfUnreported = true
             )
-            if (saveRes.isFailure) {
-                failedCount++
-            } else if (saveRes.getOrThrow() == TransactionSaveResult.INSERTED) {
-                syncedCount++
-                if (parsed.needsClarification) unclearCount++
+            when (saveRes.getOrNull()) {
+                null -> failedCount++
+                TransactionSaveResult.ALREADY_SAVED -> Unit
+                TransactionSaveResult.INSERTED, TransactionSaveResult.INSERTED_LEDGER_ONLY -> {
+                    syncedCount++
+                    if (saveRes.getOrThrow() == TransactionSaveResult.INSERTED_LEDGER_ONLY) ledgerOnlyCount++
+                    if (parsed.needsClarification) unclearCount++
+                }
             }
         }
 
@@ -370,6 +377,7 @@ class MoneyViewModel(
         val summary = buildList {
             add("Synced $syncedCount new transaction(s).")
             if (unclearCount > 0) add("$unclearCount need a category.")
+            if (ledgerOnlyCount > 0) add("$ledgerOnlyCount older alert(s) added without changing balances.")
             if (unmatchedCount > 0) add("$unmatchedCount unmatched alert(s) skipped. Add them manually if needed.")
             if (failedCount > 0) add("$failedCount could not be imported. You can retry.")
         }.joinToString(" ")
@@ -425,7 +433,9 @@ class MoneyViewModel(
                 source = TransactionSource.MANUAL,
                 emailSnippet = trimmed.take(480),
                 occurredAtMillis = System.currentTimeMillis(),
-                reportedBalanceInr = parsed.reportedBalanceInr,
+                // Pasted text has no trusted event timestamp. Never replace the
+                // account's current balance with a balance excerpt from that text.
+                reportedBalanceInr = null,
                 adjustAccountBalanceIfUnreported = true
             )
             saveRes.onSuccess {

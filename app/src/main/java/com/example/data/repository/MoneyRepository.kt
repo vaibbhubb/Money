@@ -11,6 +11,7 @@ import com.example.data.model.TransactionDirection
 import com.example.data.model.TransactionSource
 import com.example.data.model.USER_BANK_ACCOUNT_SEEDS
 import com.example.data.model.balanceAfterTransaction
+import com.example.data.model.shouldApplyGmailBalance
 import com.example.data.model.UserProfileSettings
 import com.example.firebase.OperationType
 import com.example.firebase.handleFirestoreError
@@ -33,6 +34,7 @@ import kotlinx.coroutines.tasks.await
 
 enum class TransactionSaveResult {
     INSERTED,
+    INSERTED_LEDGER_ONLY,
     ALREADY_SAVED
 }
 
@@ -396,7 +398,29 @@ class MoneyRepository(
                 }
                 val currentAccount = transaction.get(accountRef).toObject(BankAccount::class.java)
                     ?: throw IllegalStateException("That bank account no longer exists.")
-                val newBalance = balanceAfterTransaction(
+                val applyBalance = if (source == TransactionSource.GMAIL) {
+                    val marker = currentAccount.lastSyncedMessageId.orEmpty().takeIf { it.startsWith("v2:") }
+                        ?.removePrefix("v2:")?.takeIf { it.matches(Regex("gmail_[a-zA-Z0-9_\\-]{1,114}")) }
+                    val previousImport = marker?.let { transaction.get(colRef.document(it)) }
+                    val trustedImportTime = previousImport
+                        ?.takeIf {
+                            it.getString("accountId") == account.id &&
+                                it.getString("source") == TransactionSource.GMAIL.name &&
+                                it.getTimestamp("createdAt") == currentAccount.updatedAt
+                        }
+                        ?.getLong("occurredAtMillis")
+                    // A newer import or manual balance edit already represents later activity.
+                    // Keep a late alert in the ledger without rewinding that account balance.
+                    shouldApplyGmailBalance(
+                        alertTimeMillis = occurredAtMillis,
+                        trustedImportTimeMillis = trustedImportTime,
+                        lastAccountWriteMillis = currentAccount.updatedAt?.toDate()?.time,
+                        untouchedAccount = currentAccount.createdAt != null && currentAccount.createdAt == currentAccount.updatedAt,
+                    )
+                } else {
+                    true
+                }
+                val newBalance = if (!applyBalance) null else balanceAfterTransaction(
                     currentBalance = currentAccount.balanceInr,
                     accountKind = currentAccount.kind(),
                     direction = direction,
@@ -414,12 +438,14 @@ class MoneyRepository(
                         "balanceInr" to newBalance,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
-                    sourceMessageId?.trim()?.take(128)?.takeIf { it.isNotEmpty() }?.let {
-                        update["lastSyncedMessageId"] = it
+                    if (source == TransactionSource.GMAIL) {
+                        // Preserve the existing string field; the reference lets the next
+                        // import distinguish a Gmail balance write from a manual balance edit.
+                        update["lastSyncedMessageId"] = "v2:${docRef.id}"
                     }
                     transaction.update(accountRef, update)
                 }
-                TransactionSaveResult.INSERTED
+                if (applyBalance) TransactionSaveResult.INSERTED else TransactionSaveResult.INSERTED_LEDGER_ONLY
             }.await()
 
             Result.success(saved)

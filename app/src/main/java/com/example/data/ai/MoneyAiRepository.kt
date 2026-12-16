@@ -83,9 +83,10 @@ class MoneyAiRepository {
                     "kotak_credit_card",
                     "slice_bank",
                     "slice_savings",
-                    "pnb_savings"
+                    "pnb_savings",
+                    "unknown"
                 ),
-                description = "Exact user account ID matching Kotak Savings, Kotak Credit Card, Slice Bank, Slice Savings, or PNB Savings."
+                description = "Exact user account ID, or unknown if the account cannot be identified from the alert."
             ),
             "amountInr" to Schema.double(description = "Transaction amount in INR (> 0). Use 0 if not a bank transaction."),
             "direction" to Schema.enumeration(
@@ -234,6 +235,7 @@ class MoneyAiRepository {
                 appendLine("1. Mark isBankTransaction=false for OTPs, promotional offers, newsletters, or password resets.")
                 appendLine("2. If it is a debit to a person, generic UPI ID, or unclear merchant, set suggestedCategory='Uncategorized', needsClarification=true, and craft a short friendly Hinglish clarificationPrompt like 'Ye ₹1,700 ka kharcha kaha gya? Skin care, gym ya kuch aur?'.")
                 appendLine("3. If the merchant clearly matches a category (e.g., Nykaa/Minimalist -> Skin Care, Cult/Gym -> Gym, Zomato/Swiggy -> Food & Dining), suggest that category.")
+                appendLine("4. Do not guess the bank account. If the alert does not identify one of the accounts above, set accountId='unknown'.")
                 appendLine()
                 appendLine("From: $sender")
                 appendLine("Subject: $subject")
@@ -257,12 +259,12 @@ class MoneyAiRepository {
             val isTx = json.optBoolean("isBankTransaction", false)
             val amount = json.optDouble("amountInr", 0.0)
             val hasBal = json.optBoolean("hasReportedBalance", false)
-            val reportedBal = if (hasBal) json.optDouble("reportedBalanceInr", 0.0) else null
+            val reportedBal = if (hasBal) json.optDouble("reportedBalanceInr", Double.NaN).takeIf { it.isFinite() } else null
 
             Result.success(
                 ParsedBankEmail(
                     isBankTransaction = isTx && amount > 0.0,
-                    accountId = json.optString("accountId", "kotak_savings"),
+                    accountId = json.optString("accountId", "unknown"),
                     amountInr = amount,
                     direction = TransactionDirection.fromRaw(json.optString("direction", "DEBIT")),
                     merchant = json.optString("merchant", "Bank Transaction").ifBlank { "Bank Transaction" },

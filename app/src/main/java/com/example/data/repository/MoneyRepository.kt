@@ -10,6 +10,7 @@ import com.example.data.model.DEFAULT_CATEGORIES
 import com.example.data.model.TransactionDirection
 import com.example.data.model.TransactionSource
 import com.example.data.model.USER_BANK_ACCOUNT_SEEDS
+import com.example.data.model.balanceAfterTransaction
 import com.example.data.model.UserProfileSettings
 import com.example.firebase.OperationType
 import com.example.firebase.handleFirestoreError
@@ -29,6 +30,11 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+
+enum class TransactionSaveResult {
+    INSERTED,
+    ALREADY_SAVED
+}
 
 class MoneyRepository(
     private val db: FirebaseFirestore,
@@ -293,23 +299,18 @@ class MoneyRepository(
         userId: String,
         accountId: String,
         balanceInr: Double,
-        creditLimitInr: Double? = null,
-        lastSyncedMessageId: String? = null
+        creditLimitInr: Double? = null
     ): Result<Unit> {
         val path = "users/$userId/accounts/$accountId"
         return try {
             val uid = requireUserId(userId)
             require(accountId.isNotBlank()) { "Account ID cannot be blank." }
+            require(balanceInr.isFinite() && creditLimitInr?.isFinite() != false) { "Enter a valid balance and limit." }
             val clampedBalance = balanceInr.coerceIn(-10_000_000.0, 100_000_000.0)
             val payload = when {
                 creditLimitInr != null -> mapOf(
                     "balanceInr" to clampedBalance,
                     "creditLimitInr" to creditLimitInr.coerceIn(0.0, 100_000_000.0),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                !lastSyncedMessageId.isNullOrBlank() -> mapOf(
-                    "balanceInr" to clampedBalance,
-                    "lastSyncedMessageId" to lastSyncedMessageId.take(128),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 else -> mapOf(
@@ -344,7 +345,7 @@ class MoneyRepository(
         occurredAtMillis: Long = System.currentTimeMillis(),
         reportedBalanceInr: Double? = null,
         adjustAccountBalanceIfUnreported: Boolean = true
-    ): Result<String> {
+    ): Result<TransactionSaveResult> {
         var path = "users/$userId/transactions"
         return try {
             val uid = requireUserId(userId)
@@ -363,19 +364,9 @@ class MoneyRepository(
             val docRef = if (sanitizedDocId != null) colRef.document(sanitizedDocId) else colRef.document()
             path = docRef.path
 
-            // Strict deduplication check for Gmail message IDs
-            if (sanitizedDocId != null) {
-                val existing = docRef.get().await()
-                if (existing.exists()) {
-                    return Result.success(docRef.id)
-                }
-            }
-
             val payload = mutableMapOf<String, Any>(
                 "userId" to uid,
                 "accountId" to account.id,
-                "bankName" to account.bankName.take(60),
-                "accountName" to account.accountName.take(80),
                 "amountInr" to amountInr,
                 "direction" to direction.name,
                 "merchant" to safeMerchant,
@@ -395,37 +386,43 @@ class MoneyRepository(
                 payload["emailSnippet"] = it
             }
 
-            docRef.set(payload).await()
-
-            // Keep account balance accurately up to date
-            val newBalance = when {
-                reportedBalanceInr != null -> reportedBalanceInr
-                !adjustAccountBalanceIfUnreported -> null
-                account.kind() == AccountKind.CREDIT_CARD -> {
-                    if (direction == TransactionDirection.DEBIT) {
-                        account.balanceInr + amountInr
-                    } else {
-                        (account.balanceInr - amountInr).coerceAtLeast(0.0)
-                    }
+            val accountRef = userDoc(uid).collection("accounts").document(account.id)
+            val saved = db.runTransaction { transaction ->
+                requireUserId(uid)
+                // Both checks belong in the same transaction so concurrent imports cannot
+                // apply a duplicate or overwrite each other's running balance.
+                if (sanitizedDocId != null && transaction.get(docRef).exists()) {
+                    return@runTransaction TransactionSaveResult.ALREADY_SAVED
                 }
-                else -> {
-                    if (direction == TransactionDirection.DEBIT) {
-                        account.balanceInr - amountInr
-                    } else {
-                        account.balanceInr + amountInr
-                    }
-                }
-            }
-            if (newBalance != null) {
-                updateAccountBalance(
-                    userId = uid,
-                    accountId = account.id,
-                    balanceInr = newBalance,
-                    lastSyncedMessageId = sourceMessageId
+                val currentAccount = transaction.get(accountRef).toObject(BankAccount::class.java)
+                    ?: throw IllegalStateException("That bank account no longer exists.")
+                val newBalance = balanceAfterTransaction(
+                    currentBalance = currentAccount.balanceInr,
+                    accountKind = currentAccount.kind(),
+                    direction = direction,
+                    amountInr = amountInr,
+                    reportedBalanceInr = reportedBalanceInr,
+                    adjustIfUnreported = adjustAccountBalanceIfUnreported
                 )
-            }
 
-            Result.success(docRef.id)
+                transaction.set(docRef, payload + mapOf(
+                    "bankName" to currentAccount.bankName.take(60),
+                    "accountName" to currentAccount.accountName.take(80)
+                ))
+                if (newBalance != null) {
+                    val update = mutableMapOf<String, Any>(
+                        "balanceInr" to newBalance,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    sourceMessageId?.trim()?.take(128)?.takeIf { it.isNotEmpty() }?.let {
+                        update["lastSyncedMessageId"] = it
+                    }
+                    transaction.update(accountRef, update)
+                }
+                TransactionSaveResult.INSERTED
+            }.await()
+
+            Result.success(saved)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

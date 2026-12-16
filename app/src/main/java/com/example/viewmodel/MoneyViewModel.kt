@@ -18,6 +18,7 @@ import com.example.data.model.TransactionSource
 import com.example.data.model.UserProfileSettings
 import com.example.data.model.formatInr
 import com.example.data.repository.MoneyRepository
+import com.example.data.repository.TransactionSaveResult
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -261,8 +262,12 @@ class MoneyViewModel(
 
     private suspend fun executeGmailFetchAndParse(accessToken: String) {
         val ready = uiState.value as? MoneyUiState.Ready
-        val accounts = ready?.accounts.orEmpty()
-        val categories = ready?.settings?.categories ?: DEFAULT_CATEGORIES
+        if (ready == null || ready.accounts.isEmpty()) {
+            _syncState.value = SyncBannerState(errorMessage = "Bank accounts aren’t ready. Try Sync Gmail again after they load.")
+            return
+        }
+        val accounts = ready.accounts
+        val categories = ready.settings.categories
 
         _syncState.value = SyncBannerState(
             syncing = true,
@@ -301,9 +306,11 @@ class MoneyViewModel(
 
         var syncedCount = 0
         var unclearCount = 0
+        var unmatchedCount = 0
+        var failedCount = 0
         val accountMap = accounts.associateBy { it.id }
 
-        for ((index, email) in emails.withIndex()) {
+        for ((index, email) in emails.sortedBy { it.receivedAtMillis }.withIndex()) {
             _syncState.value = SyncBannerState(
                 syncing = true,
                 statusMessage = "Reading bank email ${index + 1} of ${emails.size}..."
@@ -314,10 +321,18 @@ class MoneyViewModel(
                 bodyText = email.bodyText,
                 existingCategories = categories
             )
-            val parsed = parsedResult.getOrNull() ?: continue
-            if (!parsed.isBankTransaction || parsed.amountInr <= 0.0) continue
+            val parsed = parsedResult.getOrNull()
+            if (parsed == null) {
+                failedCount++
+                continue
+            }
+            if (!parsed.isBankTransaction) continue
 
-            val matchedAccount = accountMap[parsed.accountId] ?: accounts.firstOrNull() ?: continue
+            val matchedAccount = accountMap[parsed.accountId]
+            if (matchedAccount == null) {
+                unmatchedCount++
+                continue
+            }
             val docId = "gmail_${email.messageId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")}".take(120)
 
             val saveRes = repository.saveTransaction(
@@ -342,7 +357,9 @@ class MoneyViewModel(
                 reportedBalanceInr = parsed.reportedBalanceInr,
                 adjustAccountBalanceIfUnreported = true
             )
-            if (saveRes.isSuccess) {
+            if (saveRes.isFailure) {
+                failedCount++
+            } else if (saveRes.getOrThrow() == TransactionSaveResult.INSERTED) {
                 syncedCount++
                 if (parsed.needsClarification) unclearCount++
             }
@@ -350,11 +367,12 @@ class MoneyViewModel(
 
         repository.markGmailSynced(currentUserId, connected = true)
 
-        val summary = when {
-            syncedCount == 0 -> "Checked ${emails.size} email(s) — no new bank transactions found."
-            unclearCount > 0 -> "Synced $syncedCount transaction(s) • $unclearCount needs your category input!"
-            else -> "Synced $syncedCount new bank transaction(s) cleanly."
-        }
+        val summary = buildList {
+            add("Synced $syncedCount new transaction(s).")
+            if (unclearCount > 0) add("$unclearCount need a category.")
+            if (unmatchedCount > 0) add("$unmatchedCount unmatched alert(s) skipped. Add them manually if needed.")
+            if (failedCount > 0) add("$failedCount could not be imported. You can retry.")
+        }.joinToString(" ")
         _syncState.value = SyncBannerState(syncing = false, statusMessage = summary)
         _snackbarMessage.value = summary
     }
@@ -385,9 +403,10 @@ class MoneyViewModel(
                 onDone(false, "No bank transaction amount detected in that text.")
                 return@launch
             }
-            val account = accounts.firstOrNull { it.id == parsed.accountId } ?: accounts.firstOrNull()
+            val account = accounts.firstOrNull { it.id == parsed.accountId }
             if (account == null) {
-                onDone(false, "Bank accounts are still loading.")
+                onDone(false, if (accounts.isEmpty()) "Bank accounts are still loading."
+                    else "Could not identify the bank account. Add the transaction manually and select its account.")
                 return@launch
             }
             val saveRes = repository.saveTransaction(
